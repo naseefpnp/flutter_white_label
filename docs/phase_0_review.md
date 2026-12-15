@@ -1,6 +1,6 @@
 # Phase 0 Review
 
-Status: **Ready for approval (subject to approving the Proposed ADRs listed in §9)** · Revised: 2026-12-15 (Flutter-only, mock-first scope; decisions on Q-01, Q-04, Q-45 and the `sessions` key applied)
+Status: **Ready for approval (subject to approving the Proposed ADRs listed in §9)** · Revised: 2026-12-15 (Flutter-only, mock-first scope; decisions on Q-01, Q-04, Q-45 and the `sessions` key applied; actual Git and GitHub setup recorded)
 
 ## 1. Revised project scope
 
@@ -46,7 +46,7 @@ The existing Flutter project stays where it is; nothing is moved. No backend fol
 |------|----------|-------------|
 | Q-01 | A client application is **not** an organization. Client applications, organizations and events are separate; one organization can have multiple client applications | ADR-045; configuration spec §3.2; domain model §3 |
 | Q-04 | Android and iOS only. Removing web, Windows, Linux and macOS targets is an **approved Phase 1 action** (not executed in Phase 0) | ADR-011; roadmap Phase 1 step 1 |
-| Q-45 | Git will be used. A **local** repository is initialized as Phase 1 step 0, before implementation; no remote initially. Not initialized in Phase 0 | ADR-044; roadmap Phase 1 step 0; build spec §9–10 |
+| Q-45 | Git will be used. **Implemented:** the repository is initialized on branch `main` with GitHub remote `origin`, the initial commits are pushed. (The original decision required only a local repository before Phase 1, with no remote initially) | ADR-044; roadmap Phase 1 step 0 (completed); build spec §9–10 |
 | Feature key | Internal key `sessions`; user-visible label may remain "Agenda" | ADR-040; configuration spec §3.8 |
 
 ### 3.2 Accepted (unchanged)
@@ -170,7 +170,7 @@ Q-01, Q-04, Q-45 (see §3.1).
 | R-10 | App size growth | Medium | Low | Selective workflow registrant; production variant excludes mock layer by import graph |
 | R-12 | Old app versions after API changes | Medium | Medium | Min-version enforcement; change classes; `/v2` rule |
 | R-13 | Healthcare-related data compliance | Medium | High | Q-14; sensitive field handling in app (no logging/caching) |
-| R-14 | ~~Repository not under version control~~ | — | — | **Closed by decision** (ADR-044); git initialized as Phase 1 step 0 |
+| R-14 | ~~Repository not under version control~~ | — | — | **Closed** (ADR-044): repository initialized and pushed to the GitHub remote `origin` |
 | R-15 | Mock behavior drifts from the contract, or the backend implements differently | Medium | High | Same-change rule; fixtures parsed through real models; parity tests; contract statuses with backend approval; verification on staging |
 | R-16 | Backend timeline unknown; store releases blocked until it exists | Unknown | High | Demo builds for previews; integration readiness checklist; Q-52 |
 | R-17 | Mock engine effort underestimated | Medium | Medium | Shared mock utilities; mock behavior in each feature's definition of done |
@@ -190,7 +190,7 @@ Q-01, Q-04, Q-45 (see §3.1).
 ## 8. Recommended implementation order
 
 1. Approve the Proposed ADRs needed for Phase 1 (§3.3).
-2. Phase 1 step 0: initialize local git and commit the unchanged scaffold and docs. Step 1: remove unused platform targets.
+2. Phase 1 step 0 (version control) is already complete: git repository, `main` branch and GitHub remote `origin`. Step 1: remove unused platform targets.
 3. Phase 1 remaining steps: entrypoints, foundation, configuration engine, core data layer, mock engine, CLI with isolation checks (Android first).
 4. Phase 2: design system (after design steps 1–5; Q-16 answered).
 5. Phases 3–9, each feature demonstrable in mock mode with parity tests.
@@ -201,13 +201,14 @@ Q-01, Q-04, Q-45 (see §3.1).
 
 ### 9.1 Remaining Phase 1 blockers
 
-There are no open product questions blocking Phase 1 (Q-01, Q-04, Q-45 resolved). The remaining blockers are approvals and one action:
+There are no open product questions blocking Phase 1 (Q-01, Q-04, Q-45 resolved). The remaining blockers are approvals:
 
 | # | Blocker | Type |
 |---|---------|------|
 | 1 | Approve (or amend) the Proposed ADRs needed in Phase 1: 010, 014, 015, 026, 028, 029, 030, 032, 033, 036, 037, 039, 041, 042 | Approval |
-| 2 | Initialize the local git repository and make the initial commit (Phase 1 step 0); needs your go-ahead at Phase 1 start, since it was deliberately not done in Phase 0 | Action |
-| 3 | Approval to modify native configuration once (ADR-030) and to change `lib/main.dart` / add `lib/main_mock.dart`, both of which touch the existing project | Approval (covered by approving ADR-030 and ADR-041) |
+| 2 | Approval to modify native configuration once (ADR-030) and to change `lib/main.dart` / add `lib/main_mock.dart`, both of which touch the existing project | Approval (covered by approving ADR-030 and ADR-041) |
+
+No longer a blocker: version control. The git repository, branch `main`, GitHub remote `origin` and pushed initial commits are in place (ADR-044, Q-45).
 
 Not blocking Phase 1: Q-20 (crash reporting can be added later), Q-49 named approvers (needed before contracts leave `Proposed`), Q-16 (needed for Phase 2).
 

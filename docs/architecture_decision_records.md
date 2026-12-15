@@ -29,7 +29,7 @@ Statuses:
 | 038 | Per-module API contract documents in `docs/api/` | Accepted |
 | 011 | Android and iOS only; remove web, Windows, Linux, macOS targets in Phase 1 | Accepted (Phase 1 action, not yet executed) |
 | 040 | Internal feature key `sessions`; user-visible label configurable (e.g. "Agenda") | Accepted |
-| 044 | Local git repository initialized before Phase 1; no remote initially | Accepted |
+| 044 | Git version control before Phase 1 implementation (implemented: `main` branch, GitHub remote `origin`) | Accepted |
 | 045 | Client application, organization and event are separate concepts; one organization, many client applications | Accepted |
 | 010 | Keep Flutter app at repository root; add sibling folders | Proposed (revised) |
 | 014 | Application scope and tokens bound to client application | Proposed (API requirement + app behavior) |
@@ -82,7 +82,10 @@ Statuses:
 
 **ADR-040 `sessions` feature key (Accepted 2026-12-15).** The internal feature key, navigation destination, API module, Flutter feature folder and permission prefix are `sessions`. The user-visible label is set per client in `navigation.items[].label` and may remain "Agenda".
 
-**ADR-044 Local git (Accepted 2026-12-15, Q-45).** A local git repository is initialized as the first Phase 1 step, before any implementation. No remote is required initially. The initial commit contains the existing Flutter scaffold unchanged plus `docs/`. Build metadata records the commit; production-variant builds require a git working tree. Git was intentionally **not** initialized during Phase 0.
+**ADR-044 Git version control (Accepted 2026-12-15, Q-45).**
+
+- *Original decision:* the project uses git. A local repository is initialized before any Phase 1 implementation; a remote is not required initially. The initial commit contains the existing Flutter scaffold unchanged plus `docs/`. Rationale (still applies): traceability of every change, separate commits for each Phase 1 step, and build metadata that records the commit; production-variant builds require a git working tree.
+- *Implementation status (2026-12-15):* **completed by the project owner**, going beyond the original minimum. The local repository is initialized with branch `main`, the GitHub remote `origin` is configured, the initial commits exist and `main` is pushed and tracks `origin/main`. The "no remote initially" allowance is therefore superseded by the actual setup; the decision itself is unchanged. Git initialization is no longer a pending task.
 
 **ADR-045 Client application ≠ organization (Accepted 2026-12-15, Q-01).** Client applications, organizations and events are separate concepts with separate identifiers. One organization can own multiple client applications (one organization app and any number of event apps). Each client application has its own `client.id`, configuration directory, store identity and build.
 

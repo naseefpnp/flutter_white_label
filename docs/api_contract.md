@@ -257,11 +257,14 @@ Provisional modules (community, membership, CME) cannot move beyond `Proposed` u
 
 ### 11.4 Change procedure
 
-1. **Request.** Anyone (frontend, backend, product) proposes a change as a branch in this repository's git (local repository initially; via a shared remote once one exists) touching the module document. Backend-initiated changes use the same route: the backend must not ship behavior that differs from an `Agreed` or later contract without an approved change.
-2. **Same-change rule.** The change updates, together: the module document (examples, field tables, validation, Dart mapping, mock behavior), the changelog entry, the Freezed models, the mock data source, the JSON fixtures used in tests and the parity tests. A documentation-only contract change is allowed only while the module has no implementation yet (Phase 0).
-3. **Review.** Contract owner reviews; backend reviewer reviews from `Agreed` on; product approver when user-visible.
-4. **Record.** Merge with a changelog row (revision, date, summary, class, approvers) and, if relevant, a status change.
-5. **Communicate.** Backend team is notified of every merged change to an `Agreed`+ contract (mechanism decided with the backend team).
+Contract changes are reviewed through GitHub pull requests against `main` (remote `origin`).
+
+1. **Branch.** Anyone (frontend, backend, product) proposes a change on a dedicated git branch for that contract change, created from an up-to-date `main` and touching the module document. Backend-initiated changes use the same route: the backend must not ship behavior that differs from an `Agreed` or later contract without an approved change.
+2. **Same-change rule.** On that branch the change updates, together: the module document (examples, field tables, validation, Dart mapping, mock behavior), the changelog entry, the Freezed models, the mock data source, the JSON fixtures used in tests and the parity tests. A documentation-only contract change is allowed only while the module has no implementation yet (Phase 0).
+3. **Pull request.** Push the branch to GitHub and open a pull request into `main`. The description states the module, the change class (§11.3), the old and new revision and any requested status change (§11.2).
+4. **Review.** In the pull request: contract owner reviews; backend reviewer reviews from `Agreed` on; product approver when user-visible.
+5. **Merge and record.** Merge only after the required approvals above. The merged change carries a changelog row (revision, date, summary, class, approvers) and, if relevant, a status change.
+6. **Communicate.** Backend team is notified of every merged change to an `Agreed`+ contract (mechanism decided with the backend team).
 
 ### 11.5 Contract revision and changelog
 

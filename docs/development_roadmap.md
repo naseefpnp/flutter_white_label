@@ -14,7 +14,7 @@ Exit: documents approved; Phase 1 blocking questions answered ([phase_0_review.m
 
 Builds on the existing Flutter project in place (no restructuring). Steps 0–1 come first, in this order.
 
-0. **Initialize the local git repository** (ADR-044): `git init`, `.gitignore` additions (generated assets and code, native generated files, `build_output/`, credential patterns), and an initial commit of the unchanged scaffold plus `docs/`. No remote required.
+0. **Version control: completed** (ADR-044). The git repository, branch `main`, GitHub remote `origin` and initial commits already exist and `main` is pushed. No initialization work remains. The planned `.gitignore` additions (generated assets and code, native generated files, `build_output/`, credential patterns) are added in the step that first produces those files (steps 3–7).
 1. **Remove unused platform targets** (ADR-011, approved): delete `web/`, `windows/`, `linux/`, `macos/`, remove their exclusions from `analysis_options.yaml`, confirm Android and iOS still build. Committed separately for traceability.
 2. Add approved dependencies (ADR-009, ADR-026) and lint/format setup, including the import-boundary rules (no Dio/mock in presentation; mock only from `lib/mock/`, `lib/main_mock.dart`, tests; custom workflows only from the generated registrant; no `clientId` checks).
 3. `packages/client_config`: models, schema 1.0 (including `build.demo` and the mixed-mode rules), validation, defaults, JSON Schema, tests.
