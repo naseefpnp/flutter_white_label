@@ -8,9 +8,9 @@ Status: **Draft for review (revised for Flutter-only, mock-first scope)** · Own
 - **The app must be fully functional with mock data and no backend.** Mock mode is the default during development and stays a permanent, maintained part of the codebase.
 - **[Approved]** Feature-first, repository pattern, Cubit/BLoC, GoRouter, Dio, get_it, Freezed + json_serializable.
 
-**Observed in the repository (2026-12-14):** Flutter 3.50.2 stable, Dart SDK `^3.14.2`, Flutter app at the repository root (`lib/`, `test/`, `android/`, `ios/`, plus `web/`, `macos/`, `linux/`, `windows/`), `material_ui` package for Material widgets, `flutter_lints`, iOS deployment target 15.0, placeholder IDs `com.example.flutter_white_label` / `com.example.flutterWhiteLabel`.
+**Observed in the repository (2026-12-14):** Flutter 3.50.2 stable, Dart SDK `^3.14.2`, Flutter app at the repository root (`lib/`, `test/`, `android/`, `ios/`; the generated `web/`, `macos/`, `linux/`, `windows/` targets were removed in Phase 1 step 1), `material_ui` package for Material widgets, `flutter_lints`, iOS deployment target 15.0, placeholder IDs `com.example.flutter_white_label` / `com.example.flutterWhiteLabel`.
 
-**The existing project structure is preserved.** Nothing is moved. New top-level folders are added beside the existing ones (section 2) only after approval of ADR-010. The product targets Android and iOS only (Q-04 resolved). Removing the web, Windows, Linux and macOS platform folders is an approved Phase 1 action (ADR-011); they are not removed during Phase 0.
+**The existing project structure is preserved.** Nothing is moved. New top-level folders are added beside the existing ones (section 2) only after approval of ADR-010. The product targets Android and iOS only (Q-04 resolved). The web, Windows, Linux and macOS platform folders were removed in Phase 1 step 1 (ADR-011).
 
 ## 2. Repository layout (Proposed, ADR-010 revised)
 
@@ -22,7 +22,6 @@ flutter_white_label/                 # repository root = Flutter app (unchanged 
 │   ├── shared/                      # platform assets (committed)
 │   └── generated/                   # CLI output (gitignored): runtime config, logos, fonts
 ├── android/  ios/                   # native projects (one-time parametrization, ADR-030)
-├── web/  macos/  linux/  windows/   # existing; removal approved as a Phase 1 action (ADR-011)
 ├── packages/
 │   └── client_config/               # NEW: pure Dart config models, validation, migrations (app + CLI)
 ├── tools/

@@ -78,7 +78,7 @@ Statuses:
 
 **ADR-035 Mock-first data layer.** Every module has a data source interface with a mock and a remote implementation returning the same models; DI selects one implementation from central configuration. Mock mode is the default during development and remains maintained for demos, tests, previews and offline development. Details: [mobile_architecture.md §6–7](mobile_architecture.md#6-mock-data-sources).
 
-**ADR-011 Android and iOS only (Accepted 2026-12-15, Q-04).** The initial product targets Android and iOS. Removing `web/`, `windows/`, `linux/`, `macos/` (and their exclusions in `analysis_options.yaml`, and generated plugin registrants for those platforms) is an approved **Phase 1** action. Nothing is removed during Phase 0. Re-adding a platform later is possible with `flutter create --platforms`.
+**ADR-011 Android and iOS only (Accepted 2026-12-15, Q-04).** The initial product targets Android and iOS. Removing `web/`, `windows/`, `linux/`, `macos/` (and their exclusions in `analysis_options.yaml`, and generated plugin registrants for those platforms) is an approved **Phase 1** action. Nothing is removed during Phase 0. **Executed in Phase 1 step 1 (2026-12-15):** the four folders (including their generated plugin registrants) and their analyzer exclusions were removed; `.metadata` was left unedited. Re-adding a platform later is possible with `flutter create --platforms`.
 
 **ADR-040 `sessions` feature key (Accepted 2026-12-15).** The internal feature key, navigation destination, API module, Flutter feature folder and permission prefix are `sessions`. The user-visible label is set per client in `navigation.items[].label` and may remain "Agenda".
 
