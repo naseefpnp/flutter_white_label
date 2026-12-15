@@ -1,0 +1,107 @@
+# Development Roadmap — Flutter Frontend and Build Tooling
+
+Status: **Draft for review (revised 2026-12-15)** · Owner topic: phase sequence and exit criteria for this repository
+
+**Scope:** Flutter app (both modes), mock data layer, API-ready remote data sources, client configuration and the build CLI. **The backend is a separate project and is not a prerequisite for any phase below.** Every feature is demonstrable with mock data before real API integration.
+
+Durations are not estimated (team capacity unknown). Each phase ends with a review gate.
+
+## Phase 0 — Requirements, architecture and API contracts (this phase)
+
+Exit: documents approved; Phase 1 blocking questions answered ([phase_0_review.md](phase_0_review.md)).
+
+## Phase 1 — Application foundation and configuration engine
+
+Builds on the existing Flutter project in place (no restructuring). Steps 0–1 come first, in this order.
+
+0. **Initialize the local git repository** (ADR-044): `git init`, `.gitignore` additions (generated assets and code, native generated files, `build_output/`, credential patterns), and an initial commit of the unchanged scaffold plus `docs/`. No remote required.
+1. **Remove unused platform targets** (ADR-011, approved): delete `web/`, `windows/`, `linux/`, `macos/`, remove their exclusions from `analysis_options.yaml`, confirm Android and iOS still build. Committed separately for traceability.
+2. Add approved dependencies (ADR-009, ADR-026) and lint/format setup, including the import-boundary rules (no Dio/mock in presentation; mock only from `lib/mock/`, `lib/main_mock.dart`, tests; custom workflows only from the generated registrant; no `clientId` checks).
+3. `packages/client_config`: models, schema 1.0 (including `build.demo` and the mixed-mode rules), validation, defaults, JSON Schema, tests.
+4. App foundation: **two entrypoints** (`lib/main.dart` production variant with startup assertion, `lib/main_mock.dart` mock variant) (ADR-041), bootstrap sequence, config loading and error screen, DI with `DataSourcePolicy`, router with mode shells and guards, blocking screens.
+5. Core data layer: `Result`/`AppFailure`, `ApiException`, `ApiResponseParser`, `PageResult`, Dio client and interceptors, `TokenStore`, `SessionReader`, `RefreshCoordinator`, `AuthenticatedExecutor`, error mapper.
+6. Mock engine (`lib/mock`): store, clock, latency, scenarios, failure injection, control panel, registrations, sentinel marker; app bootstrap mock and remote data sources with parity tests.
+7. `tools/wl_cli`: `doctor`, `validate` (including the import-graph check), `prepare`, `run`, `clean`, `build` (Android first) with variant selection, demo identity and the post-build ID and sentinel verification; one-time native parametrization (ADR-030); test clients `dev-sandbox`, `test-event`, `test-org` (two client applications of the same organization, exercising ADR-045).
+
+**Demo:** both test clients launch in mock mode with their own branding, name and icon. A production-variant build of a test client passes the import-graph and sentinel checks. Invalid configuration or a forbidden mixed-mode configuration fails the build.
+
+## Phase 2 — Design system
+
+Prerequisite: design process steps 1–5 ([design_system.md](design_system.md#7-design-process-before-implementation)).
+
+1. Tokens, theme builder, components, state views (loading, empty, error, offline, partial).
+2. Golden tests with three test brands and text scaling; accessibility checks.
+3. iOS build path in the CLI.
+
+**Demo:** component catalog screen (debug only) under each test brand.
+
+## Phase 3 — Authentication and profile
+
+1. Authentication feature: realm choice, OTP sign-in and sign-up, password sign-in (if Q-26), forgot password and recovery, session expiry handling, logout, re-authentication.
+2. Profile: view/edit, identities, account deletion, capabilities.
+3. Linked accounts and account switching (can be 3b if Q-31/Q-32 pending).
+
+**Demo:** all flows with seeded mock accounts, including `short_session` expiry and linking/switching.
+
+## Phase 4 — Organization context, events and dashboards
+
+1. Organizations: organization profile, memberships, announcements, invitations.
+2. Events: event directory (filters, pagination), my events, event details (`eventDetails.standard`).
+3. Dashboards: `dashboard.event_standard`, `dashboard.organization_standard`.
+4. Event scope and mode reuse verified in both test clients.
+
+**Demo:** full navigation of both modes with mock data.
+
+## Phase 5 — Sessions and speakers
+
+Sessions (filters, day picker, personal schedule with optimistic updates, ETag handling in remote source), speakers, speaker sessions.
+
+## Phase 6 — Registration and certificates
+
+Registration types, server-defined dynamic forms, submission, my registrations, QR display, cancellation, `registration.approval_required`; staff check-in if Q-05 confirms. Certificates list, detail, download, verification. Files service (uploads for registration attachments and avatar).
+
+## Phase 7 — Notifications
+
+Inbox, unread badge, preferences, mock push service; real push integration once Q-10 is decided.
+
+## Phase 8 — Provisional modules: CME, membership, community
+
+Built against the provisional contracts with mock data, so UI work is not blocked; contracts revised when Q-13, Q-12 and Q-09 are answered. Community includes reporting, blocking and moderation (store requirements).
+
+## Phase 9 — Client-specific extensions
+
+First approved custom workflow end to end (contract update, mock behavior, workflow, tests, registrant inclusion), validating the extension process.
+
+## Phase 10 — Client preview and API integration readiness
+
+1. Pilot client configuration and assets; demo builds for client preview (distribution Q-48).
+2. Remote data source contract tests complete for all modules (mocked HTTP + parity tests).
+3. API integration checklist per module, ready for when the backend reaches staging.
+
+## Later — API integration (depends on the separate backend)
+
+Per module, when the backend implements a contract on staging (contract status `Implemented`): verify with the contract verification suite (status `Verified`) → switch the module via `dataSourceOverrides` in `development`/`staging`, respecting the dependency-group rules (identity group first) → when all modules are verified, set `production` to `api` → store release process (accounts and signing Q-44, store policy R-01). No UI or Cubit rewrites are expected.
+
+## Later — CI/CD
+
+Per [build_generation_specification.md §13](build_generation_specification.md#13-cicd-integration-future-phase) (Q-46).
+
+## Dependency summary
+
+```mermaid
+flowchart LR
+  P0[0 Architecture & contracts] --> P1[1 Foundation & config engine]
+  P1 --> P2[2 Design system]
+  P1 --> P3[3 Auth & profile]
+  P2 --> P3
+  P3 --> P4[4 Organizations, events, dashboards]
+  P4 --> P5[5 Sessions & speakers]
+  P4 --> P6[6 Registration & certificates]
+  P3 --> P7[7 Notifications]
+  P4 --> P8[8 CME, membership, community]
+  P6 --> P9[9 Custom workflow]
+  P5 & P6 & P7 & P8 & P9 --> P10[10 Client preview & integration readiness]
+  P10 -.backend available.-> INT[API integration]
+```
+
+Phases 5–8 can run in parallel once Phase 4 is done, depending on team size.

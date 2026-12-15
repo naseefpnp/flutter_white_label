@@ -1,0 +1,182 @@
+# Architecture Decision Records
+
+Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified)** · Owner topic: decision status
+
+Statuses:
+
+- **Accepted** — approved by the product owner (Phase 0 brief or the 2026-12-15 scope revision). Must not change silently.
+- **Accepted (amended)** — approved decision whose scope was explicitly changed by the 2026-12-15 revision.
+- **Proposed** — recommendation; needs review and approval.
+- **Open** — decision required (see [phase_0_review.md](phase_0_review.md)).
+- **Transferred** — belongs to the separate backend project; kept here as a recommendation only.
+
+## Index
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| 001 | Flutter and Dart for mobile | Accepted |
+| 002 | Laravel REST API, modular monolith | Accepted (amended): separate backend project |
+| 003 | MySQL, shared database, tenant-aware access | Accepted (amended): separate backend project |
+| 004 | Two application modes; multiple apps per organization | Accepted |
+| 005 | Shared and organization-specific identities with verified linking | Accepted (amended): app consumes, backend implements |
+| 006 | JSON-driven configuration | Accepted |
+| 007 | Dart CLI build generator, local first, CI/CD later | Accepted |
+| 008 | Monorepo | Accepted (amended): Flutter app, CLI, packages, clients, docs; no backend |
+| 009 | Flutter stack: feature-first + repository, Cubit/BLoC, GoRouter, Dio, get_it, Freezed/json_serializable | Accepted |
+| 009a | Management dashboard deferred | Accepted |
+| 034 | Repository is Flutter frontend + build tooling only | Accepted |
+| 035 | Mock-first data layer with centralized mock/API selection | Accepted |
+| 038 | Per-module API contract documents in `docs/api/` | Accepted |
+| 011 | Android and iOS only; remove web, Windows, Linux, macOS targets in Phase 1 | Accepted (Phase 1 action, not yet executed) |
+| 040 | Internal feature key `sessions`; user-visible label configurable (e.g. "Agenda") | Accepted |
+| 044 | Local git repository initialized before Phase 1; no remote initially | Accepted |
+| 045 | Client application, organization and event are separate concepts; one organization, many client applications | Accepted |
+| 010 | Keep Flutter app at repository root; add sibling folders | Proposed (revised) |
+| 014 | Application scope and tokens bound to client application | Proposed (API requirement + app behavior) |
+| 015 | Bootstrap endpoint; API entitlements narrow JSON features | Proposed |
+| 021 | Identity link model: star-shaped, no merge, single acting account | Proposed (API requirement + app behavior) |
+| 025 | Markdown module docs are the contract source; OpenAPI optional later | Proposed (revised) |
+| 026 | `flutter_secure_storage` for tokens | Proposed |
+| 027 | SVG logo support | Open |
+| 028 | Runtime configuration bundled as a generated asset | Proposed |
+| 029 | Workflow registry with generated, selective registrant | Proposed |
+| 030 | Native parametrization via generated, gitignored files | Proposed |
+| 031 | Launcher icon and splash generation tooling | Open |
+| 032 | RFC 9457 problem details with stable error codes | Proposed |
+| 033 | Shared `client_config` Dart package for app and CLI | Proposed |
+| 036 | One Freezed model set per module, shared by mock and remote | Proposed |
+| 037 | Mock backend engine design | Proposed |
+| 039 | Demo environment and demo build identity (compile-time flag withdrawn) | Proposed (revised) |
+| 041 | Separate production and mock entrypoints; import-graph exclusion of mock code | Proposed |
+| 042 | Mixed mock/API dependency groups and attached-mock behavior | Proposed |
+| 043 | API contract lifecycle, roles and change classification | Proposed |
+| 012, 013, 020, 022, 023, 024 | Backend structure, tenant keys, tokens, RBAC, Redis, identifiers | Transferred |
+
+## Accepted
+
+**ADR-001 Flutter and Dart.** One codebase for Android and iOS.
+
+**ADR-002 Laravel REST API (amended).** The brief chose a new Laravel REST API as a modular monolith. On 2026-12-15 the product owner moved the backend to a **separate project**. This repository neither creates nor maintains it. The decision is recorded for context; the backend project owns it.
+
+**ADR-003 MySQL shared database (amended).** Same as ADR-002: owned by the backend project. Its isolation consequences are preserved as API requirements in [backend_integration_requirements.md](backend_integration_requirements.md).
+
+**ADR-004 Two modes; multiple apps per organization.** Both modes in this repository, using the same features.
+
+**ADR-005 Identities (amended).** Realms, linking and switching are consumed by the app and simulated by mocks; implemented by the backend ([authentication_and_identity.md](authentication_and_identity.md)).
+
+**ADR-006 JSON-driven configuration.** Data only, typed, versioned, no secrets, no code ([configuration_specification.md](configuration_specification.md)).
+
+**ADR-007 Dart CLI, local first.** ([build_generation_specification.md](build_generation_specification.md)).
+
+**ADR-008 Monorepo (amended).** This repository contains the Flutter app, the build CLI, shared Dart packages, client configurations and docs. The backend lives elsewhere.
+
+**ADR-009 Flutter stack.** As listed. Cubit preferred; BLoC where event semantics help.
+
+**ADR-009a Dashboard deferred.** Data administration is the backend project's concern (Q-03).
+
+**ADR-034 Flutter-only repository.** No backend code, database, migrations, API implementation, backend auth, queues or deployment in this repository. API contracts are documented here.
+
+**ADR-035 Mock-first data layer.** Every module has a data source interface with a mock and a remote implementation returning the same models; DI selects one implementation from central configuration. Mock mode is the default during development and remains maintained for demos, tests, previews and offline development. Details: [mobile_architecture.md §6–7](mobile_architecture.md#6-mock-data-sources).
+
+**ADR-011 Android and iOS only (Accepted 2026-12-15, Q-04).** The initial product targets Android and iOS. Removing `web/`, `windows/`, `linux/`, `macos/` (and their exclusions in `analysis_options.yaml`, and generated plugin registrants for those platforms) is an approved **Phase 1** action. Nothing is removed during Phase 0. Re-adding a platform later is possible with `flutter create --platforms`.
+
+**ADR-040 `sessions` feature key (Accepted 2026-12-15).** The internal feature key, navigation destination, API module, Flutter feature folder and permission prefix are `sessions`. The user-visible label is set per client in `navigation.items[].label` and may remain "Agenda".
+
+**ADR-044 Local git (Accepted 2026-12-15, Q-45).** A local git repository is initialized as the first Phase 1 step, before any implementation. No remote is required initially. The initial commit contains the existing Flutter scaffold unchanged plus `docs/`. Build metadata records the commit; production-variant builds require a git working tree. Git was intentionally **not** initialized during Phase 0.
+
+**ADR-045 Client application ≠ organization (Accepted 2026-12-15, Q-01).** Client applications, organizations and events are separate concepts with separate identifiers. One organization can own multiple client applications (one organization app and any number of event apps). Each client application has its own `client.id`, configuration directory, store identity and build.
+
+**ADR-038 Per-module API docs.** Each module has a document in `docs/api/` following a fixed template; [api_contract.md](api_contract.md) holds shared conventions. All contracts are labeled proposed until the backend implements and verifies them.
+
+## Proposed
+
+### ADR-010 Repository layout (revised)
+
+- **Context:** The product owner requires the existing Flutter project to stay where it is. The original proposal to move it to `apps/mobile` is withdrawn.
+- **Decision:** Keep the app at the root. Add sibling folders `packages/client_config/`, `tools/wl_cli/`, `clients/`, `schemas/` when implementation starts.
+- **Trade-offs:** The root `pubspec.yaml` is the app's; the CLI and package have their own pubspecs. Dart pub workspaces can still be used later. No existing files move.
+
+
+### ADR-014 Application scope and token binding
+
+- **Decision:** The app sends `X-Client-App` on every request and only requests data in its application scope. The API must bind tokens to the issuing client app and reject out-of-scope access (BR-TEN-03, BR-ID-06). The mock layer enforces the same scope.
+- **Trade-offs:** Separate sign-in per app (Q-30).
+
+### ADR-015 Bootstrap and entitlements
+
+- **Decision:** `GET /app/bootstrap` returns status, version policy, realms and entitled modules; a feature shows only if JSON enables it and bootstrap/event modules entitle it.
+- **Trade-offs:** One startup call (cached). Enables remote disabling without store releases.
+
+### ADR-021 Identity link model
+
+- **Decision:** Links connect one global and one organization account; no merging; the app acts as one account and switches between linked accounts.
+- **Trade-offs:** No combined view (Q-32); simpler security model and UI state reset rules.
+
+### ADR-025 Contract source (revised)
+
+- **Decision:** Markdown documents in `docs/api/` are the contract source of truth for now. JSON examples double as test fixtures. The backend project may generate an OpenAPI document from them later; if it does, the change process decides which becomes canonical (Q-49).
+- **Trade-offs:** Markdown is easy to review with product and frontend; less machine-checkable than OpenAPI.
+
+### ADR-026 Secure token storage
+
+`flutter_secure_storage`. Clear stale Keychain tokens on first launch after reinstall.
+
+### ADR-028 Runtime config as a bundled asset
+
+The CLI writes the resolved runtime config, including the selected environment's data source policy, to `assets/generated/runtime_config.json`.
+
+### ADR-029 Workflow registry
+
+Fixed slots; approved implementations by ID; generated registrant imports only selected custom workflows, and the import-graph check verifies unselected ones are unreachable. Each workflow must include mock behavior.
+
+### ADR-030 Native parametrization
+
+One-time native change to read generated, gitignored files; the CLI never edits tracked native files. (Implementation changes native files once and therefore needs Phase 1 approval.)
+
+### ADR-032 Error format
+
+RFC 9457 problem details plus `code` and `requestId`. Mock data sources produce the same error bodies.
+
+### ADR-033 Shared configuration package
+
+`packages/client_config` used by app and CLI.
+
+### ADR-036 One model set per module
+
+- **Decision:** Freezed + json_serializable models in each feature's `data/models/`, matching the API field tables; used by both data sources, repositories and presentation. No separate DTO/entity layers and no mock-only models.
+- **Trade-offs:** UI couples to API shape; acceptable because this repository owns the contract. A mapping layer can be added per module if the real API diverges.
+
+### ADR-037 Mock backend engine
+
+- **Decision:** `lib/mock/` provides an in-memory store seeded from JSON-shaped Dart fixtures parsed through the real models, a mock clock, latency profiles, failure injection, scenarios, mock authentication (OTP, tokens, refresh rotation, linking, switching) and a debug control panel. Mock data sources throw the same `ApiException` as remote ones and pass through the same `AuthenticatedExecutor`, so session expiry and errors behave identically.
+- **Trade-offs:** Real engineering effort per module (validation, filtering, pagination), justified because mocks are permanent and power demos and tests. Dart fixtures (rather than JSON asset files declared in `pubspec.yaml`) live under `lib/mock/`, so they are outside the production entrypoint's import graph (ADR-041); asset files would be bundled into every build.
+
+### ADR-039 Demo environment and demo build identity (revised)
+
+- **Decision:** Environments `demo` (mock), `development`, `staging`, `production` (api, no overrides). Demo builds use separate app IDs (default `.demo` suffix), a demo display name, an optional "DEMO" icon band, a persistent in-app badge, `variant: demo` metadata and separate artifact naming. The earlier compile-time flag (`WL_MOCK_ENABLED`) is **withdrawn**: it relied on dead-code elimination, which is not a guarantee (see ADR-041).
+- **Trade-offs:** Distinct IDs mean demo builds cannot use the production store listing's testing tracks; distribution needs separate app records or ad-hoc/enterprise-style channels (Q-48).
+
+### ADR-041 Production/mock entrypoint separation
+
+- **Context:** Production builds must not contain or expose mock data sources, seeded accounts or mock controls. Relying on tree-shaking of constant-false branches is optimizer behavior that a single stray reference defeats.
+- **Decision:** Two entrypoints. `lib/main.dart` (production variant) never imports, directly or transitively, `lib/mock/**`, `lib/main_mock.dart` or any `*_mock_datasource.dart`. `lib/main_mock.dart` adds mock registrations that override remote ones. Guarantees: import-boundary lint plus a CLI import-graph check (authoritative), a startup assertion in the production entrypoint, and a post-build sentinel scan as a backstop. `production` can only build the production variant.
+- **Trade-offs:** Two entrypoints to maintain and a CLI check to build. In return, exclusion is structural and verifiable, not optimizer-dependent. The sentinel scan detects inclusion but cannot prove absence alone.
+
+### ADR-042 Mixed mock/API rules
+
+- **Decision:** Dependency groups (identity, files, context, program, participation, independent). Hard rules: identity group single mode; identity `mock` ⇒ all modules `mock`; `files` is `api` when any `api` module consumes file IDs; no mock in `production`. Attached mocks read only the real account ID (never tokens), key data by account, accept real IDs from API modules, never write to the API.
+- **Trade-offs:** Some combinations are disallowed. Cross-boundary effects (e.g. mocked registration granting real access) are not simulated and are listed as limitations.
+
+### ADR-043 Contract lifecycle
+
+- **Decision:** Roles (contract owner, backend reviewer, product approver), statuses Draft → Proposed → Agreed → Implemented → Verified → Deprecated, change classes (additive, behavioral, breaking), same-change rule (docs + models + mocks + fixtures + parity tests together), per-module revision and changelog. See [api_contract.md §11](api_contract.md#11-contract-lifecycle-approval-and-change-management).
+- **Trade-offs:** Process overhead per change; prevents silent divergence between frontend and backend. Named approvers still open (Q-49).
+
+## Open
+
+- **ADR-027 SVG logos** (Q-47).
+- **ADR-031 Icon and splash tooling** (Phase 1 spike).
+
+## Transferred to the backend project
+
+ADR-012 (Laravel module structure), ADR-013 (`organization_id` on tenant rows), ADR-020 (Sanctum + rotating refresh tokens), ADR-022 (scoped RBAC), ADR-023 (Redis/Horizon), ADR-024 (BIGINT + ULID). Their substance is preserved as recommendations in [backend_integration_requirements.md §8](backend_integration_requirements.md#8-recommendations-carried-over-from-the-original-phase-0-design).

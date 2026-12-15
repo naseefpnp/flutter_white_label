@@ -1,0 +1,170 @@
+# Testing and Quality Strategy
+
+Status: **Draft for review (revised for Flutter-only, mock-first scope)** · Owner topic: frontend test layers, quality gates
+
+## 1. Principles
+
+- **Every test in this repository runs without a backend.** Mock data sources and mocked HTTP responses replace the network.
+- Mock and remote data sources share model and repository contracts; tests prove both behave the same for the documented cases.
+- Contract fidelity: JSON examples in `docs/api/` are used as test fixtures, so documentation, models, mocks and remote parsing cannot drift silently.
+- Every client configuration in `clients/` is validated on every change.
+- Tests run locally (local-first); the same commands run in CI later.
+
+## 2. Test layers
+
+### 2.1 Model serialization tests
+
+- For every model: `fromJson` with the documented full example, with a minimal example (only `No` fields; nullable fields null or absent; lists absent), and `toJson` round-trip where the app sends the model.
+- Unknown enum values map to `unknown`; unknown fields are ignored.
+- Missing required fields produce a parse error that the repository maps to `UnexpectedResponseFailure` (tested at repository level).
+- Fixtures: JSON files extracted from `docs/api/*.md` examples into `test/fixtures/api/<module>/` (kept in sync by review; an optional script to extract them is a Phase 1 tooling decision).
+
+### 2.2 Mock data source tests
+
+For each mock data source:
+
+- Returns documented shapes (parsed through the same models).
+- Filtering, sorting and pagination (cursor continuity, last page `hasMore: false`, limit bounds).
+- Validation errors with documented field keys and codes.
+- Authentication: missing or expired mock token → `ApiException(401, unauthenticated)`.
+- Create/update/delete persist in the mock store; idempotency key returns the same result.
+- Scenarios (`empty`, `error`, module-specific) produce the documented responses.
+- Run with latency `none`, fixed seed, pinned clock.
+
+### 2.3 Repository tests — mock mode
+
+Repository implementation + real mock data source: verifies end-to-end data layer behavior (`Result` success values, exception → `AppFailure` mapping, scope application).
+
+### 2.4 Repository / remote data source tests — mocked HTTP
+
+- Remote data source with Dio using a mock HTTP adapter (`http_mock_adapter` or a custom `HttpClientAdapter`).
+- Verifies: method, path, query parameters, headers (`X-Client-App`, `X-App-Version`, `Authorization`, `Idempotency-Key`), request body JSON matching the contract.
+- Responses: documented success examples, every documented error code, `304` handling, malformed body → `UnexpectedResponseFailure`, timeouts → `NetworkFailure`.
+- **Parity tests:** see 2.4.1.
+
+#### 2.4.1 Mock/remote parity tests
+
+**How they work.** Each *contract case* is a small data record kept next to the module's tests:
+
+| Element | Example |
+|---------|---------|
+| Repository call and inputs | `getSessions(eventId, SessionQuery(day: 2027-03-10), PageRequest(limit: 50))` |
+| Mock state | Scenario, seeded store state, pinned clock, fixed seed, signed-in account (e.g. `alex.morgan@example.com`) |
+| Documented HTTP exchange | Expected request (method, path, query, headers, body) and the documented response (status + JSON fixture from `docs/api/`) |
+| Expected result | `Result` value or `AppFailure` type and code |
+
+The test runs the same case twice through the **real repository implementation**:
+
+1. **Remote path:** remote data source + Dio with a mock HTTP adapter. The adapter asserts the request matches the documented request and replies with the documented response.
+2. **Mock path:** mock data source with the specified mock state.
+
+Both results must equal the expected result (Freezed value equality for data; failure type, `code` and field errors for failures). Cases cover at least: one success per method, empty result, last page of pagination, each documented validation error, `401` (session expiry path through `AuthenticatedExecutor`), `403`/`404`, and one server error.
+
+**What they prove**
+
+- The mock and remote implementations turn the *documented* responses into identical repository results, so Cubits and screens behave the same in both modes for those cases.
+- The remote data source sends requests in the documented shape and parses the documented JSON, including documented nullability.
+- The mock data source produces the documented error codes, pagination metadata and validation errors for the covered cases.
+- Error mapping and the shared session-expiry path behave the same over both sources.
+
+**What they cannot prove**
+
+- That the real backend behaves as documented. Both paths are checked against **our** contract fixtures, not against a server. Only the contract verification suite against staging (section 3), and in the end real integration, shows that.
+- Business-rule equivalence beyond the scripted cases. For example, that the mock's filtering, search ranking, sort tie-breaking or eligibility logic matches the backend for arbitrary inputs.
+- Authorization and tenant isolation on the server. The mock enforces app scope for demos; real enforcement is a backend requirement.
+- Timing, concurrency, rate limiting, caching/ETag behavior of a real server, performance, or network edge cases beyond those simulated.
+- Completeness of the contract itself. A case nobody wrote is not tested.
+
+Parity tests are therefore a guarantee about **this repository's consistency** (docs ↔ models ↔ mock ↔ remote), not about the backend.
+
+### 2.5 Core networking and session tests
+
+- Header interceptor, error mapper, envelope parser.
+- `RefreshCoordinator`: single in-flight refresh under concurrent `401`s; retry once; `refresh_token_invalid` ends the session.
+- `AuthenticatedExecutor` behaves the same over mock and remote sources.
+- `DataSourcePolicy`: default mode, overrides, production rejects overrides, compile-time flag.
+
+### 2.6 Cubit/BLoC tests
+
+`bloc_test` for every Cubit/BLoC: all state transitions including loading, success, empty, each failure type, retry, pagination (load more, end of list, error on next page), optimistic updates and rollback.
+
+### 2.7 Widget tests
+
+- Screens render all states (loading, empty, error, offline, data, minimal-data/null fields).
+- Golden tests for design-system components and key screens with at least three test brands and 200% text scale.
+- Accessibility guideline checks (tap target size, contrast, labels).
+
+### 2.8 Navigation tests
+
+- Router built from configuration: tabs and drawer items match navigation config; disabled features have no routes; deep links to disabled features show "not available".
+- Guards: auth-required routes redirect to sign-in and back; blocking states (update required, app disabled, maintenance) override navigation.
+- Event mode: `/events/:otherId` redirects to `/`; organization-only routes unavailable.
+
+### 2.9 Configuration validation tests
+
+- `packages/client_config`: every rule has valid and invalid fixtures; defaults; schema migrations (before/after fixtures per step).
+- JSON Schema file and Dart validator agree on shared fixtures.
+- All real configurations in `clients/` validated in every run.
+- App startup with an invalid bundled config shows the error screen and makes no data source calls.
+
+### 2.10 Feature configuration tests
+
+- Entitlement merge matrix: config enabled × bootstrap entitled × event modules.
+- Feature options (for example `sessions.showTracks: false`) change rendering as specified.
+
+### 2.11 Event and organization mode tests
+
+- Integration tests (`integration_test`, mock mode, latency `none`) for both test clients:
+  - Event mode: first launch, sign-in (OTP), event dashboard, sessions and personal schedule, speakers, registration, certificate, profile edit, account deletion request, logout.
+  - Organization mode: organization dashboard, event directory with filters and pagination, enter an event (same screens as event mode), my events, membership status, CME transcript.
+- Shared journeys run in both modes to prove feature reuse.
+- Linking and switching journey with the seeded `linked@example.com` account.
+- Session expiry journey using the `short_session` scenario.
+- Mixed-mode journey (later, once a staging backend exists): identity on API with sessions mocked (attached mock), verifying that mock modules use the real account ID and never receive the access token.
+
+### 2.12 Client-specific workflow tests
+
+- Each workflow: params validation, Cubit tests, widget tests, golden tests with multiple brands, integration test via its slot using mock data.
+- Registry tests: every manifest entry resolves; allowed modes and required features enforced; unselected custom workflows are not referenced by the generated registrant.
+
+### 2.13 Build-generation tests
+
+- Unit tests per generator (runtime config, data source flag, xcconfig, gradle properties, registrant, metadata) with fixture clients; golden files for generated output.
+- Generated runtime config never contains the `build` section, secrets or other environments' URLs.
+- `production` environment with mock data source or overrides fails validation.
+- Credential-scan tests for forbidden files in `clients/`.
+- **Production isolation tests:** the import-graph check runs in the test suite and fails if `lib/main.dart` can reach `lib/main_mock.dart`, `lib/mock/**`, any `*_mock_datasource.dart` or an unselected custom workflow. A deliberately violating fixture proves the check works.
+- **Variant tests:** a production-variant app started with a mock runtime config stops at the configuration error screen. The production router has no `/_mock` route. A demo build uses the demo IDs and display name.
+- **Mixed-mode validation tests:** every hard rule (identity group single mode; identity mock ⇒ all mock; files rule; no mock in `production`) has failing fixtures; split groups produce warnings.
+- **Sentinel scan test:** smoke builds of the production variant pass the scan. A test build that deliberately includes the mock layer is detected.
+- Smoke builds of a demo (mock) event client and organization client: Android locally; iOS on macOS. Verify IDs, display name and icons in outputs.
+
+### 2.14 Regression testing
+
+Golden tests plus integration journeys in mock mode form the regression suite. Every bug fix includes a test. Before a client preview or release, run the client smoke checklist on a physical device per platform.
+
+## 3. Backend testing (out of scope)
+
+Backend tests (API feature tests, tenant isolation suites, authorization tests) belong to the backend project. Requirements for them are in [backend_integration_requirements.md](backend_integration_requirements.md). When a backend environment exists, an optional **contract verification** suite in this repository may run the remote data sources against staging to confirm the contracts (manual or scheduled, never required for frontend tests to pass).
+
+## 4. Quality gates
+
+| Gate | From | Requirement |
+|------|------|-------------|
+| Static analysis | Phase 1 | `flutter analyze` / `dart analyze` with zero warnings (lint set decided Phase 1, stricter than `flutter_lints`); import-boundary rules (no Dio/mock imports in presentation; no `clientId` checks) |
+| Formatting | Phase 1 | `dart format` clean |
+| Unit, model, mock, repository, Cubit tests | Phase 1 | Pass; coverage target Proposed ≥ 80% for `core/`, `lib/mock/`, `packages/client_config`, CLI; ≥ 70% for features |
+| Parity tests (mock vs remote) | Each feature phase | Pass for every repository method (minimum case set in 2.4.1) |
+| Production isolation (import graph, variant tests) | Phase 1 onward | Pass on every change |
+| Sentinel scan on production-variant smoke build | Phase 1 (Android), Phase 2 (iOS) | No marker found |
+| Configuration validation for all clients | Phase 1 | Pass |
+| Golden and accessibility tests | Design system phase | Pass for all test brands |
+| Integration journeys (both modes, mock) | Each feature phase | Pass |
+| Build smoke test | Phase 1 (Android), Phase 2 (iOS) | Pass |
+| Security review (frontend) | Before first store release | Token storage, logging hygiene, deep links, no secrets in app/config |
+
+## 5. Test data
+
+- Fixture clients: `clients/dev-sandbox/`, `clients/test-event/`, `clients/test-org/` (never released).
+- Mock fixtures are synthetic; no real personal data.
+- Seeded mock accounts are documented in [api/authentication.md §6](api/authentication.md#6-mock-implementation-behavior).

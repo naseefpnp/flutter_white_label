@@ -1,0 +1,450 @@
+# Mobile Architecture (Flutter)
+
+Status: **Draft for review (revised for Flutter-only, mock-first scope)** · Owner topic: Flutter architecture, folder structure, data layer, mock/remote data sources, routing, mode reuse
+
+## 1. Scope and baseline
+
+- **This repository contains only the Flutter application, its client build-generation CLI, client configurations and documentation.** The backend is a separate project ([backend_integration_requirements.md](backend_integration_requirements.md)).
+- **The app must be fully functional with mock data and no backend.** Mock mode is the default during development and stays a permanent, maintained part of the codebase.
+- **[Approved]** Feature-first, repository pattern, Cubit/BLoC, GoRouter, Dio, get_it, Freezed + json_serializable.
+
+**Observed in the repository (2026-12-14):** Flutter 3.50.2 stable, Dart SDK `^3.14.2`, Flutter app at the repository root (`lib/`, `test/`, `android/`, `ios/`, plus `web/`, `macos/`, `linux/`, `windows/`), `material_ui` package for Material widgets, `flutter_lints`, iOS deployment target 15.0, placeholder IDs `com.example.flutter_white_label` / `com.example.flutterWhiteLabel`.
+
+**The existing project structure is preserved.** Nothing is moved. New top-level folders are added beside the existing ones (section 2) only after approval of ADR-010. The product targets Android and iOS only (Q-04 resolved). Removing the web, Windows, Linux and macOS platform folders is an approved Phase 1 action (ADR-011); they are not removed during Phase 0.
+
+## 2. Repository layout (Proposed, ADR-010 revised)
+
+```text
+flutter_white_label/                 # repository root = Flutter app (unchanged location)
+├── lib/                             # Flutter application code (section 3)
+├── test/  integration_test/
+├── assets/
+│   ├── shared/                      # platform assets (committed)
+│   └── generated/                   # CLI output (gitignored): runtime config, logos, fonts
+├── android/  ios/                   # native projects (one-time parametrization, ADR-030)
+├── web/  macos/  linux/  windows/   # existing; removal approved as a Phase 1 action (ADR-011)
+├── packages/
+│   └── client_config/               # NEW: pure Dart config models, validation, migrations (app + CLI)
+├── tools/
+│   └── wl_cli/                      # NEW: Dart build-generation CLI
+├── clients/                         # NEW: one directory per client application (non-secret)
+├── schemas/
+│   └── client-config/               # NEW: JSON Schema per config schema version
+├── docs/                            # planning and API contract documents
+└── pubspec.yaml                     # existing app pubspec
+```
+
+No `backend/` folder exists or will be added.
+
+## 3. Application structure (`lib/`)
+
+```text
+lib/
+├── main.dart                        # production-variant entrypoint (existing file, rewritten in Phase 1); never imports lib/mock
+├── main_mock.dart                   # mock-variant entrypoint (added in Phase 1); adds mock registrations
+├── app/                             # composition root
+│   ├── bootstrap/                   # startup sequence
+│   ├── di/                          # get_it setup, DataSourcePolicy, module registration
+│   ├── router/                      # GoRouter assembly, guards, route registry
+│   ├── shell/                       # navigation shells (tabs, drawer), mode shells
+│   └── app_widget.dart
+├── core/                            # feature-agnostic infrastructure
+│   ├── config/                      # load RuntimeConfig (models from packages/client_config)
+│   ├── bootstrap/                   # app bootstrap data sources + repository (api/app_bootstrap.md)
+│   ├── network/                     # Dio clients, interceptors, ApiResponseParser, ApiException, executor
+│   ├── auth_session/                # token store, refresh coordinator, session state
+│   ├── files/                       # upload service (api/files.md)
+│   ├── push/                        # push abstraction (provider pending Q-10; mock implementation)
+│   ├── errors/                      # AppFailure hierarchy, Result type, error mapping
+│   ├── models/                      # shared models: MediaAsset, ScopeRef, PageResult, PageInfo
+│   ├── scope/                       # AppScope, EventScope
+│   ├── entitlements/                # config features ∩ server modules
+│   ├── storage/                     # secure storage, local cache
+│   ├── l10n/  logging/
+├── mock/                            # mock backend engine (section 6)
+│   ├── mock_backend.dart            # in-memory store, clock, latency, scenarios, mock auth
+│   ├── store/                       # per-module in-memory tables
+│   ├── fixtures/                    # JSON-shaped Dart maps matching docs/api examples
+│   ├── scenarios/                   # named scenarios
+│   └── control_panel/               # debug/demo-only UI to change scenario, latency, clock
+├── design_system/                   # tokens, theme builder, components (no business logic)
+├── features/
+│   ├── authentication/              # api/authentication.md
+│   ├── profile/                     # api/profile.md
+│   ├── organizations/               # organization home, memberships, invitations (api/organizations.md)
+│   ├── events/                      # event directory, my events, event details (api/events.md)
+│   ├── dashboard/                   # dashboard host; layouts come from workflows
+│   ├── registration/                # api/registration.md
+│   ├── sessions/                    # api/sessions.md
+│   ├── speakers/                    # api/speakers.md
+│   ├── community/                   # api/community.md (provisional)
+│   ├── membership/                  # api/membership.md (provisional)
+│   ├── cme/                         # api/cme.md (provisional)
+│   ├── certificates/                # api/certificates.md
+│   ├── notifications/               # api/notifications.md
+│   └── legal/                       # terms, privacy, consent screens (no API module)
+├── workflows/                       # approved workflow implementations + registry
+│   ├── registry.dart
+│   ├── dashboard/  registration/  event_details/
+│   └── custom/                      # approved client-specific business workflows
+└── generated/                       # CLI output (gitignored): extension registrant, build info
+```
+
+## 4. Feature module structure
+
+Every feature follows the same structure. Example for sessions:
+
+```text
+features/sessions/
+├── data/
+│   ├── datasources/
+│   │   ├── sessions_datasource.dart          # abstract interface: the contract both sources implement
+│   │   ├── sessions_mock_datasource.dart     # uses lib/mock (no network)
+│   │   └── sessions_remote_datasource.dart   # uses Dio (core/network)
+│   ├── models/                               # Freezed + json_serializable models (api/sessions.md §4)
+│   └── repositories/
+│       └── sessions_repository_impl.dart     # implements domain interface; maps exceptions → AppFailure
+├── domain/
+│   └── repositories/
+│       └── sessions_repository.dart          # abstract interface used by Cubits
+├── presentation/
+│   ├── cubit/                                # Cubits/BLoCs and Freezed states
+│   ├── screens/
+│   └── widgets/
+├── sessions_feature.dart                     # FeatureModule: DI registration, routes, destinations
+└── sessions.dart                             # public API (exports for other features)
+```
+
+### 4.1 One model set (Proposed, ADR-036)
+
+Each module has **one** set of Freezed models in `data/models/`, matching the API document field tables exactly. They are used by both data sources, the repository and the presentation layer.
+
+- Trade-off: separate DTO and domain entities would isolate the UI from API shape changes, but they double the model code and mapping tests for little benefit while the contract is owned by this repository. If a later API diverges from what the UI needs, a mapping layer can be introduced for that module only.
+- There are no mock-only models. Mock data sources return the same types.
+
+### 4.2 Data source contract
+
+```text
+abstract interface class SessionsDataSource {
+  Future<PageResult<SessionSummary>> getSessions(String eventId, SessionQuery query, PageRequest page);
+  Future<SessionDetail> getSession(String eventId, String sessionId);
+  Future<PersonalSchedule> addToSchedule(String eventId, String sessionId);
+  …
+}
+```
+
+(Illustrative signature for documentation, not implementation code.)
+
+Rules:
+
+- Both implementations return the same model types and throw the **same exception type**, `ApiException { int status; String code; String? detail; Map<String, List<FieldError>> fieldErrors; Duration? retryAfter; }`, or `NetworkException`.
+- The mock implementation reproduces documented status codes, error codes, validation, pagination, filtering and sorting.
+- The repository implementation depends only on the `SessionsDataSource` interface. It does **not** decide which implementation it gets; DI decides (section 7).
+
+### 4.3 Data flow
+
+```mermaid
+flowchart LR
+  UI[Screen / Widget] --> C[Cubit / BLoC]
+  C --> R[Repository interface<br/>domain/repositories]
+  R -.implemented by.-> RI[RepositoryImpl<br/>data/repositories]
+  RI --> DS[DataSource interface]
+  DS -.mock mode.-> M[MockDataSource<br/>lib/mock store]
+  DS -.api mode.-> RM[RemoteDataSource<br/>Dio]
+```
+
+Screens and Cubits never import data sources, Dio or `lib/mock`. An import-boundary lint (Phase 1) enforces this.
+
+## 5. Layer responsibilities
+
+| Layer | Responsibilities | Must not |
+|-------|------------------|----------|
+| Remote data source | Build requests (paths, query, body), call Dio, parse envelope with `ApiResponseParser`, throw `ApiException` | Hold state, contain business rules, catch and hide errors |
+| Mock data source | Simulate the API: read/write mock store, apply filters/sort/pagination, validate input, apply scenario errors and latency, parse fixtures through the same `fromJson` | Use the network, return types other than the contract models |
+| Repository | Call data source, map exceptions to `AppFailure`, return `Result<T>`, apply scope (event ID), local caching | Know which data source is active, touch widgets |
+| Cubit/BLoC | Screen and flow state, orchestration, optimistic updates, validation feedback | Call Dio or data sources, read config files, check `clientId` or data source mode |
+| Screen/widget | Render state, dispatch intents, use design-system components | Call repositories, make authorization decisions beyond showing/hiding by capabilities |
+| Workflow | Compose screens and Cubits into an approved flow variant | Bypass repositories |
+
+`Result<T>` is a small sealed type in `core/errors` (`Success<T>`, `Failure<AppFailure>`); no functional-programming dependency.
+
+**Cubit vs BLoC:** Cubit by default; BLoC where event ordering matters (search with debounce, authentication session state).
+
+## 6. Mock data sources
+
+The mock layer behaves like the documented backend. It is used for development, demos, client previews, widget and integration tests, offline development and regression testing.
+
+### 6.1 Mock backend engine (`lib/mock/`)
+
+| Component | Responsibility |
+|-----------|----------------|
+| `MockBackend` | Single instance (registered in get_it in mock mode) holding the store, clock, latency profile, active scenario and random seed |
+| Mock store | In-memory tables per module, seeded from fixtures; supports create/update/delete |
+| Fixtures | Dart maps shaped **exactly** like API JSON (copied from `docs/api` examples and extended), parsed through the models' `fromJson`. Parsing failures fail tests, keeping mocks and contracts aligned |
+| Mock auth | Seeded accounts, OTP code `123456`, token issuance and expiry, refresh rotation and reuse detection, linked accounts and switching ([api/authentication.md §6](api/authentication.md#6-mock-implementation-behavior)) |
+| Mock clock | Current time (real by default, can be pinned or shifted) so event timing (upcoming, live, ended) can be demonstrated |
+| Latency profiles | `none` (tests), `fast` (100–300 ms), `realistic` (300–1200 ms, default), `slow` (2–4 s) |
+| Failure injection | Optional probability of `NetworkException` or `500 internal_error` per call (default 0) |
+| Scenarios | Named switches documented per module (`event_minimal`, `sessions_empty`, `short_session`, `app_disabled`, …) |
+| Persistence | In-memory by default (reset on restart). Optional snapshot persistence to local storage for demos (Proposed) |
+| Control panel | Mock variant only: choose scenario, latency, failure rate, clock offset, reset store, quick sign-in as seeded accounts. Not present in production-variant builds (section 7.2) |
+
+### 6.2 Behavior requirements
+
+Every mock data source must support, where the API document defines it:
+
+- simulated latency,
+- success responses identical in shape to the documented examples,
+- validation errors (`422` with field errors) using the documented validation rules,
+- authentication errors (`401 unauthenticated` when the mock token is missing or expired; `403` where documented),
+- empty responses (via scenario or natural data),
+- server errors (via scenario or failure injection),
+- filtering, sorting and cursor pagination,
+- create, update and delete operations persisted in the mock store,
+- idempotency keys for creating endpoints.
+
+Each API module document lists its mock behavior in "Mock implementation behavior".
+
+### 6.3 Determinism
+
+Tests use latency `none`, a fixed random seed and a pinned clock. Demos use `realistic` latency and the real clock.
+
+## 7. Centralized data source selection and production isolation
+
+### 7.1 Build variants and entrypoints (Proposed, ADR-041)
+
+The app has **two entrypoints**. Which one is compiled decides whether mock code can exist in the binary at all.
+
+| Variant | Entrypoint | Environments | `lib/mock/` and `*_mock_datasource.dart` in the program |
+|---------|-----------|--------------|------------------------------------------------------|
+| **Production variant** | `lib/main.dart` | `production`; `staging` when it uses `api` for every module | **No.** Not imported, directly or transitively |
+| **Mock variant** | `lib/main_mock.dart` | `demo`; `development` or `staging` when any module uses `mock` | Yes |
+
+- The CLI chooses the entrypoint from the selected environment. If an environment uses `mock` for any module, it builds the mock variant; otherwise it builds the production variant. The `production` environment can **only** be built with `lib/main.dart`, and the CLI refuses any other combination.
+- `lib/main.dart` already exists as the default scaffold. It is rewritten in Phase 1, and `lib/main_mock.dart` is added then too. Neither is touched in Phase 0.
+
+### 7.2 How production builds exclude mock code
+
+**What the guarantee rests on.** A Dart program contains only the libraries reachable through imports from its entrypoint. A library outside that closure is never compiled, so its code, fixtures and strings cannot be in the binary. This is a property of the program structure. It does not depend on optimizer behavior.
+
+**What it does not rest on.** Earlier drafts relied on a compile-time flag (`WL_MOCK_ENABLED`) and on tree-shaking of branches behind a constant `false`. Release (AOT) builds do usually remove such dead branches. But that is optimizer behavior that one stray reference can defeat, such as a factory map, a test helper imported from `lib/`, or a registry. **That approach is withdrawn as the guarantee.**
+
+Guarantee chain for production builds:
+
+| # | Control | Type |
+|---|---------|------|
+| 1 | Feature modules register **only remote** data sources. Mock registrations live in `lib/mock/registrations/` and replace remote registrations in the mock entrypoint only | Structure |
+| 2 | Import rule: only `lib/mock/**`, `lib/main_mock.dart` and `test/**` may import `lib/mock/**` or any `*_mock_datasource.dart`. Enforced by an import-boundary lint | Static check |
+| 3 | Import-graph verification: the CLI (`wl validate`, also run in the test suite) computes the transitive import closure of `lib/main.dart` and fails if any forbidden path is reachable | Static check (authoritative) |
+| 4 | Production entrypoint startup assertion: if the bundled runtime config is not `dataSource: api` with no overrides, the app stops with a configuration error and makes no data calls | Runtime check |
+| 5 | Post-build sentinel scan: `MockBackend` uses a unique marker string at runtime. After a production-variant build, the CLI searches the compiled app library (`libapp.so` per ABI on Android, `App.framework` on iOS) for that marker and fails the build if it is found | Backstop (finding the marker proves inclusion; not finding it is strong evidence but not proof on its own) |
+
+What this keeps out of production builds: mock data sources, the mock store and fixtures, seeded accounts and their OTP rules, mock token issuance, scenarios, and the mock control panel. The control panel's `/_mock` route is registered by the mock registrations, so the production router has no such route.
+
+What remains in production builds: data source **interfaces**, remote implementations, repositories and the rest of the app. Test code is never part of app binaries.
+
+Debug builds follow the same rule: `flutter run -t lib/main.dart` contains no mock code. Developers use the mock entrypoint (`wl run`, default environment `demo`) for daily work.
+
+### 7.3 Policy and registration
+
+`DataSourcePolicy` (in `app/di`) is built once at startup from `runtime.api`:
+
+| Setting | Source | Values |
+|---------|--------|--------|
+| Default mode | `runtime.api.dataSource` | `mock` \| `api` |
+| Per-module overrides | `runtime.api.dataSourceOverrides` (mock variant only; never `production`) | e.g. `{ "community": "mock" }` |
+
+Registration (illustrative):
+
+```text
+// in sessions_feature.dart (both variants)
+registerRemote<SessionsDataSource>(() => SessionsRemoteDataSource(apiClient));
+
+// in lib/mock/registrations/sessions_mock_registration.dart (mock variant only)
+overrideIfMock<SessionsDataSource>('sessions', () => SessionsMockDataSource(mockBackend));
+```
+
+Repositories receive the interface. Screens and Cubits never see which implementation is active.
+
+In an all-mock configuration, no Dio client for the API is registered. Any accidental remote call fails immediately instead of reaching a network.
+
+### 7.4 Mixed mock/API configurations (Proposed, ADR-042)
+
+Mixed configurations exist to integrate the backend module by module, and are only allowed in the mock variant. Modules depend on each other, so mixing follows rules.
+
+**Dependency groups**
+
+| Group | Modules | Rule |
+|-------|---------|------|
+| Identity | `bootstrap`, `authentication`, `profile` | Must all use the same mode (**error** otherwise) |
+| Files | `files` | Must be `api` if any `api` module accepts file IDs (`profile`, `registration`, `community`); **error** otherwise |
+| Context | `organizations`, `events` | Should switch together (**warning** if split) |
+| Program | `sessions`, `speakers` | Should switch together (warning) |
+| Participation | `registration`, `certificates`, `cme` | Should switch together (warning) |
+| Independent | `notifications`, `membership`, `community` | Free |
+
+**Hard rules** (CLI validation errors):
+
+1. **If the identity group is `mock`, every module must be `mock`.** A real API cannot accept mock tokens, and mock tokens must never leave the device. The only valid mixed shape is therefore "identity on API, some modules mocked".
+2. Identity group modules share one mode.
+3. The files rule above. Mock file IDs must never be sent to the API.
+4. `production` allows no mock modules at all.
+
+**How a mocked module behaves when identity is on the API ("attached mock")**
+
+| Concern | Behavior |
+|---------|---------|
+| Authentication | The mock data source does not issue or validate tokens. It reads only the current **account ID** and signed-in state from `SessionReader` (`core/auth_session`). It never receives the real access token. With no session it returns `401 unauthenticated`, as the contract says |
+| Session expiry | Handled by the real authentication path. `AuthenticatedExecutor` refreshes expired real tokens before invoking any data source, including mock ones |
+| Account data | The mock store keys data by the real account ID and creates per-account mock state on first use (empty personal data plus deterministic sample data where the module needs content) |
+| IDs from API modules | When the context group is on the API, mocked modules accept any real organization or event ID and generate deterministic content seeded by that ID instead of using fixed fixture IDs |
+| Writes | Mock writes stay in memory and never reach the API. API modules never receive IDs created by mock modules (files rule; groups) |
+| Cross-group effects | Not simulated across the boundary. For example, a mocked registration does not grant real event access. The control panel lists such limitations for the current configuration |
+| Caches | Cache keys include the module's mode. Changing a module's mode clears its cache |
+
+### 7.5 Switching a module to the real API
+
+When the backend implements and verifies a module's contract ([api_contract.md §11](api_contract.md#11-contract-lifecycle-approval-and-change-management)), switching is a configuration change: set the module to `api` in `development`/`staging`, respecting the group rules. Once every module is `api`, the environment builds with the production variant. No UI, Cubit or repository code changes.
+
+### 7.6 Demo builds versus production builds
+
+Demo builds are mock-variant builds of the `demo` environment, distinguished in several independent ways ([build_generation_specification.md §5.2](build_generation_specification.md#52-demo-and-production-variants)):
+
+- **Separate app identity:** application ID and bundle ID with a `.demo` suffix by default, and a demo display name. A demo build can never replace or update the production app and can be installed beside it.
+- **In-app markers:** a persistent "Demo" badge that cannot be dismissed, and the variant and environment shown in About.
+- **Artifacts:** a `variant: demo` field in build metadata, `-demo` in artifact names, and a separate output folder.
+- **Release flow:** the CLI never treats a demo artifact as a production release candidate.
+
+## 8. Networking core (`core/network`, `core/auth_session`)
+
+| Responsibility | Component |
+|----------------|-----------|
+| API endpoint configuration | `ApiConfig` from runtime config (`baseUrl` + `/v1`, timeouts) |
+| Dio client | One authenticated `Dio` for the API; one plain `Dio` for signed upload URLs |
+| Headers | Interceptor adds `X-Client-App`, `X-App-Version`, `X-Device-Id`, `X-Platform`, `Accept-Language`, `X-Request-Id`, `Authorization` |
+| Token handling | `TokenStore` (secure storage + memory), `RefreshCoordinator` (single in-flight refresh; others wait) |
+| Refresh and retry | `AuthenticatedExecutor` wraps calls in **both** remote and mock data sources: on `401 unauthenticated` it refreshes once and retries; on `refresh_token_invalid` it ends the session. Mock and api modes therefore exercise the same session-expiry path |
+| Response parsing | `ApiResponseParser.single / page`, problem-details parsing into `ApiException` |
+| Error mapping | `ErrorMapper` (`ApiException`/`NetworkException` → `AppFailure`, per [api_contract.md §7.1](api_contract.md#71-common-error-codes)); global handling of `426`, `client_app_disabled`, `maintenance` |
+| Secure storage | `flutter_secure_storage` (Proposed, ADR-026) |
+| Retries | GETs only, with backoff; POSTs only with idempotency keys |
+| ETag | Remote data sources send `If-None-Match` and return cached data on `304` |
+
+The mock data sources do not need a network connection or Dio.
+
+## 9. Application initialization
+
+```mermaid
+sequenceDiagram
+  participant M as main()
+  participant C as ConfigLoader
+  participant DI as get_it
+  participant B as BootstrapRepository
+  participant R as Router
+  M->>C: load assets/generated/runtime_config.json
+  C->>C: parse + validate (packages/client_config)
+  alt invalid
+    C-->>M: ConfigError → minimal error app
+  end
+  M->>DI: build DataSourcePolicy; register core (MockBackend in mock mode, Dio in api mode)
+  M->>DI: register enabled FeatureModules + workflows (generated registrant)
+  M->>M: load bundled fonts (FontLoader), build ThemeData
+  M->>DI: restore tokens from secure storage
+  M->>B: load bootstrap (mock or remote; cached fallback)
+  alt disabled / update required / maintenance
+    M->>R: blocking route
+  end
+  M->>R: build GoRouter from mode + navigation + entitlements
+```
+
+Bootstrap is cached so the app can start offline with the last known entitlements (Q-19).
+
+## 10. Configuration, mode and theme
+
+- `RuntimeConfig` (immutable) singleton; read-only.
+- `AppMode` from `client.mode`; `AppScope` holds `organizationId` and, in event mode, the fixed `eventId`.
+- `ThemeBuilder` turns branding tokens into `ThemeData`; widgets read colors only from the theme.
+- `EntitlementService.isEnabled(featureKey, scope)` = configuration enabled **and** bootstrap/event `modules` include it. In mock mode, the mock bootstrap entitles all configured features (scenarios can remove some).
+
+## 11. Routing (GoRouter)
+
+Each `FeatureModule` contributes routes, navigation destinations and DI registrations. Routes exist only for enabled features; deep links to disabled features show a "not available" page.
+
+| Path | Screen |
+|------|--------|
+| `/` | Mode home: event dashboard (event mode) or organization dashboard (organization mode) |
+| `/events` | Event directory (organization mode) |
+| `/events/:eventId` | Event home/details |
+| `/events/:eventId/sessions` · `/sessions/:sessionId` | Sessions |
+| `/events/:eventId/speakers` · `/speakers/:speakerId` | Speakers |
+| `/events/:eventId/register` | Registration workflow |
+| `/events/:eventId/community/...` | Community |
+| `/me/...` | Profile, registrations, certificates, CME transcript, notifications, linked accounts |
+| `/auth/...` | Sign in, sign up, recovery, link flow |
+| `/invite/:token` | Invitation preview |
+| `/w/:workflowId/...` | Approved custom workflows |
+| `/_mock` | Mock control panel (mock variant only; route not registered in the production variant) |
+
+Guards (UX only; the API enforces access): blocking states → authentication → feature enabled → mode (organization-only routes redirect to `/` in event mode). In event mode, `/events/:eventId` with an ID other than the fixed event redirects to `/`.
+
+Shells: `StatefulShellRoute` from `navigation.items`; organization mode can nest an event shell under `/events/:eventId` (`navigation.eventShell`).
+
+## 12. How both modes reuse the same features
+
+```mermaid
+flowchart TB
+  subgraph Event mode
+    EH1["/ → Event dashboard (eventId = fixed)"]
+  end
+  subgraph Organization mode
+    OH["/ → Organization dashboard"] --> ED["/events"] --> EH2["/events/:id → Event home (eventId = route)"]
+  end
+  EH1 --> F[Sessions · Speakers · Registration · CME · Certificates · Community]
+  EH2 --> F
+```
+
+Event features receive an `EventScope` (event ID plus loaded summary) from the event route. Event mode provides it from the fixed event; organization mode from the route parameter. Screens, Cubits, repositories and data sources are identical; only shells, home screens and navigation differ, selected by configuration and mode.
+
+## 13. Authentication in the app
+
+Frontend flows are specified in [authentication_and_identity.md](authentication_and_identity.md). Implementation points:
+
+- `AuthSessionBloc` states: `unknown`, `unauthenticated`, `authenticated(account)`, `switching`, `reauthRequired`, `expired`.
+- Switching accounts and signing out reset all user-scoped Cubits, caches and the push token registration.
+- `reauthentication_required` errors open the re-authentication sheet and retry the original action after success.
+
+## 14. Authorization in the app
+
+`GET /me/capabilities` (mock or remote) per scope drives what the UI shows (for example the staff check-in entry). Capabilities are cached per account and scope and cleared on switch and sign-out. A `403`/`404` from the data source always wins.
+
+## 15. Caching and offline
+
+- Read-through cache for event detail, sessions, speakers, personal schedule, registration QR payload (storage technology decided in Phase 1; Q-19).
+- Cache keys include account ID, event ID and data source mode (mock and api caches never mix).
+- Writes require connectivity (no offline queue in MVP) unless Q-19 says otherwise.
+
+## 16. Shared widgets
+
+`design_system/` holds branded, business-agnostic components. Feature-specific composites (for example `SessionCard`) live in the owning feature and are exported only if needed elsewhere. See [design_system.md](design_system.md).
+
+## 17. Client-specific extensions
+
+Only through the workflow registry ([extension_architecture.md](extension_architecture.md)). Shared code never checks `clientId`; a lint rule flags `clientId` references outside `core/config` and logging. Custom workflows also need mock behavior for any API they use.
+
+## 18. Dependencies (planned, not added)
+
+| Purpose | Package | Status |
+|---------|---------|--------|
+| State management | `flutter_bloc`, `bloc` | Approved |
+| Routing | `go_router` | Approved |
+| HTTP | `dio` | Approved |
+| DI | `get_it` | Approved |
+| Models | `freezed`, `freezed_annotation`, `json_serializable`, `json_annotation`, `build_runner` | Approved |
+| Secure storage | `flutter_secure_storage` | Proposed (ADR-026) |
+| Testing | `bloc_test`, `mocktail`, `http_mock_adapter` (or a custom Dio `HttpClientAdapter` for remote data source tests) | Proposed |
+| Localization | `flutter_localizations`, `intl` | Proposed |
+| Push | depends on Q-10 | Open |
+| Crash reporting | depends on Q-20 | Open |
+| Local cache | depends on Q-19 | Open |
+
+The mock layer requires no additional dependencies. The import-graph verification is implemented in the CLI (pure Dart, using the analyzer or a simple import parser; dependency choice in Phase 1).
