@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0",
+  "client": {
+    "id": "minimal-event",
+    "displayName": "Minimal Event",
+    "mode": "event",
+    "organizationId": "01JF3Q8Z7Y6X5W4V3T2S1R0QPN",
+    "eventId": "01JF3QA1B2C3D4E5F6G7H8J9KM"
+  },
+  "build": {
+    "android": { "applicationId": "com.acme.minimalevent" },
+    "ios": { "bundleId": "com.acme.minimalevent" },
+    "version": { "name": "0.1.0", "buildNumber": 1 },
+    "launcherIcon": { "source": "assets/launcher/icon_1024.png" }
+  },
+  "runtime": {
+    "environments": { "demo": { "dataSource": "mock" } },
+    "branding": {
+      "colors": { "light": { "primary": "#0B3D91", "onPrimary": "#FFFFFF" } },
+      "logo": { "primary": "assets/branding/logo.png" }
+    },
+    "localization": { "defaultLocale": "en", "supportedLocales": ["en"] },
+    "auth": { "realms": ["global"] },
+    "navigation": {
+      "style": "bottomTabs",
+      "items": [
+        { "destination": "home", "label": { "en": "Home" }, "icon": "home" },
+        { "destination": "profile", "label": { "en": "Me" }, "icon": "person" }
+      ]
+    },
+    "workflows": {
+      "dashboard": { "id": "dashboard.event_standard", "params": {} },
+      "eventDetails": { "id": "eventDetails.standard", "params": {} }
+    },
+    "links": {
+      "privacyPolicyUrl": "https://example-platform.com/legal/privacy",
+      "termsUrl": "https://example-platform.com/legal/terms",
+      "supportEmail": "support@example-platform.com"
+    }
+  }
+}

@@ -18,6 +18,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 version: 1.0.0+1
 
+# Dart pub workspace (ADR-010): members share this package's lockfile.
+workspace:
+  - packages/client_config
+
 environment:
   sdk: ^3.14.2
 

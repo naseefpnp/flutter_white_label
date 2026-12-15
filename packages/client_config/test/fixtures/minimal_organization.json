@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "1.0",
+  "client": {
+    "id": "minimal-org",
+    "displayName": "Minimal Organization",
+    "mode": "organization",
+    "organizationId": "01JF3Q8Z7Y6X5W4V3T2S1R0QPN"
+  },
+  "build": {
+    "android": { "applicationId": "com.acme.minimalorg" },
+    "ios": { "bundleId": "com.acme.minimalorg" },
+    "version": { "name": "1.0.0", "buildNumber": 100 },
+    "launcherIcon": { "source": "assets/launcher/icon_1024.png" },
+    "demo": { "displayName": "Minimal Org Demo", "iconBadge": false }
+  },
+  "runtime": {
+    "environments": {
+      "demo": { "dataSource": "mock" },
+      "production": { "dataSource": "api", "apiBaseUrl": "https://api.example-platform.com/" }
+    },
+    "branding": {
+      "colors": {
+        "light": { "primary": "#0B3D91", "onPrimary": "#FFFFFF" },
+        "dark": { "primary": "#8AB4F8", "onPrimary": "#0B1D3A", "surface": "#121212" }
+      },
+      "logo": { "primary": "assets/branding/logo.png" }
+    },
+    "localization": { "defaultLocale": "en-GB", "supportedLocales": ["en-GB", "ar"] },
+    "auth": {
+      "realms": ["global", "organization"],
+      "realmLabels": {
+        "global": { "en-GB": "Platform account", "ar": "حساب المنصة" },
+        "organization": { "en-GB": "Member account" }
+      }
+    },
+    "features": {
+      "eventDirectory": { "enabled": true, "options": { "showPastEvents": false } },
+      "myEvents": { "enabled": true, "options": {} },
+      "membership": { "enabled": true },
+      "cme": { "enabled": true, "options": { "showTranscript": true } },
+      "notifications": { "enabled": true, "options": { "inbox": true } }
+    },
+    "navigation": {
+      "style": "drawer",
+      "items": [
+        { "destination": "home", "label": { "en-GB": "Home" }, "icon": "home" },
+        { "destination": "eventDirectory", "label": { "en-GB": "Events" }, "icon": "event" },
+        { "destination": "myEvents", "label": { "en-GB": "My events" }, "icon": "event_available" },
+        { "destination": "profile", "label": { "en-GB": "Profile" }, "icon": "person" }
+      ],
+      "eventShell": {
+        "style": "bottomTabs",
+        "items": [
+          { "destination": "home", "label": { "en-GB": "Overview" }, "icon": "home" },
+          { "destination": "sessions", "label": { "en-GB": "Agenda" }, "icon": "calendar" }
+        ]
+      }
+    },
+    "workflows": {
+      "dashboard": { "id": "dashboard.organization_standard", "params": {} },
+      "registration": { "id": "registration.approval_required", "params": { "note": "x" } },
+      "eventDetails": { "id": "eventDetails.standard", "params": {} },
+      "custom": []
+    },
+    "links": {
+      "privacyPolicyUrl": "https://example-platform.com/legal/privacy?lang=en#top",
+      "termsUrl": "https://example-platform.com:8443/legal/terms",
+      "supportEmail": "help@example-platform.com"
+    }
+  }
+}

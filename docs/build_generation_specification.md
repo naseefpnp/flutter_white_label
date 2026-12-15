@@ -4,7 +4,7 @@ Status: **Draft for review** · Owner topic: CLI commands, client directory, nat
 
 **[Approved]** Dart CLI, local builds first, CI/CD later. No scripts are created in Phase 0.
 
-**Repository layout:** the Flutter app stays at the repository root (existing structure preserved). The CLI lives in `tools/wl_cli/` and the shared configuration package in `packages/client_config/` (new folders, pending ADR-010 approval). All app paths below are relative to the repository root.
+**Repository layout:** the Flutter app stays at the repository root (existing structure preserved). The CLI lives in `tools/wl_cli/` and the shared configuration package in `packages/client_config/` (ADR-010 accepted: both are members of the Dart pub workspace declared in the root `pubspec.yaml`; `packages/client_config` exists from Phase 1 step 3A). All app paths below are relative to the repository root.
 
 **Demo builds:** because the backend is a separate project, early builds use the `demo` environment (`dataSource: mock`). Demo builds are fully functional with mock data, display a "Demo" badge, and are intended for internal testing and client previews (distribution channels: Q-48). Store production releases require the `production` environment with `dataSource: api`.
 

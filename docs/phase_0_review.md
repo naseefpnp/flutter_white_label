@@ -59,13 +59,14 @@ The existing Flutter project stays where it is; nothing is moved. No backend fol
 
 | ADR | Decision | Needed by |
 |-----|----------|-----------|
-| 010 | Keep app at root; add `packages/client_config`, `tools/wl_cli`, `clients/`, `schemas/` | Phase 1 |
+| 010 | Keep app at root; add `packages/client_config`, `tools/wl_cli`, `clients/`, `schemas/` | **Accepted 2026-12-15** (Phase 1 step 3 review), amended with a Dart pub workspace |
 | 014, 015 | Application scope headers and token binding; bootstrap entitlements | Phase 1 |
-| 026, 028, 030, 032, 033 | Secure storage, bundled runtime config, native parametrization, error format, shared config package | Phase 1 |
+| 026, 030, 032 | Secure storage, native parametrization, error format | Phase 1 |
+| 028, 033 | Bundled runtime config (loading in step 4); shared pure-Dart config package | **Accepted 2026-12-15** (Phase 1 step 3 review) |
 | 036, 037 | One model set per module; mock backend engine | Phase 1 |
-| 039 (revised) | Demo environment and demo build identity; compile-time flag withdrawn | Phase 1 |
+| 039 (revised) | Demo environment and demo build identity; compile-time flag withdrawn; `build.demo` in schema 1.0 | **Accepted 2026-12-15** (Phase 1 step 3 review) |
 | 041 | Production/mock entrypoint separation with import-graph exclusion | **Accepted 2026-12-15** (Phase 1 step 2 review); see ADR-046 and ADR-047 for the step 2 decisions |
-| 042 | Mixed mock/API dependency groups and attached-mock rules | Phase 1 (validation rules) |
+| 042 | Mixed mock/API dependency groups and attached-mock rules; production always API | **Accepted 2026-12-15** (Phase 1 step 3 review); rules enforced in step 3B |
 | 029 | Workflow registry with selective registrant | Phase 1 (generator), used Phase 4+ |
 | 043 | Contract lifecycle, roles and change classes | Before any contract moves past `Proposed` |
 | 021 | Identity link model | Phase 3 |
@@ -80,7 +81,7 @@ ADR-012, 013, 020, 022, 023, 024 (recommendations in [backend_integration_requir
 | Topic | Summary | Detail |
 |-------|---------|--------|
 | **Production isolation of mocks** | Production builds compile `lib/main.dart`, whose import graph excludes `lib/mock/**` and all mock data sources, so mock data sources, seeded accounts, fixtures, mock tokens and the `/_mock` control panel are not in the program. Enforced by import lint and a CLI import-graph check (authoritative), a startup assertion, and a post-build sentinel scan (backstop). **Tree-shaking of constant branches is explicitly not relied on**, and the earlier `WL_MOCK_ENABLED` claim was withdrawn | [mobile_architecture.md §7.1–7.2](mobile_architecture.md#72-how-production-builds-exclude-mock-code), [build spec §5.2](build_generation_specification.md#52-demo-and-production-variants) |
-| **Mixed mock/API safety** | Identity group (bootstrap, authentication, profile) shares one mode; identity mock ⇒ everything mock; files must be API when API modules consume file IDs; attached mocks get only the real account ID (never tokens), key data per account, accept real IDs, never write to the API; cross-boundary effects are documented limitations | [mobile_architecture.md §7.4](mobile_architecture.md#74-mixed-mockapi-configurations-proposed-adr-042) |
+| **Mixed mock/API safety** | Identity group (bootstrap, authentication, profile) shares one mode; identity mock ⇒ everything mock; files must be API when API modules consume file IDs; attached mocks get only the real account ID (never tokens), key data per account, accept real IDs, never write to the API; cross-boundary effects are documented limitations | [mobile_architecture.md §7.4](mobile_architecture.md#74-mixed-mockapi-configurations-accepted-adr-042) |
 | **Parity tests** | Same contract case through the real repository with the remote source (mock HTTP from documented fixtures) and the mock source; results must match. They prove internal consistency (docs ↔ models ↔ mock ↔ remote), **not** real backend behavior, business-rule equivalence on arbitrary input, server authorization, performance or contract completeness | [testing_strategy.md §2.4.1](testing_strategy.md#241-mockremote-parity-tests) |
 | **Demo vs production builds** | Different entrypoint, `.demo` app IDs and display name, optional icon band, persistent badge, metadata `variant`, artifact naming, separate verification; demo builds can never replace the production app | [build spec §5.2](build_generation_specification.md#52-demo-and-production-variants) |
 | **Contract approval** | Roles, statuses Draft → Proposed → Agreed → Implemented → Verified → Deprecated, change classes, same-change rule, per-module revision and changelog (all modules now at revision 0.1, Proposed) | [api_contract.md §11](api_contract.md#11-contract-lifecycle-approval-and-change-management) |
@@ -205,7 +206,7 @@ There are no open product questions blocking Phase 1 (Q-01, Q-04, Q-45 resolved)
 
 | # | Blocker | Type |
 |---|---------|------|
-| 1 | Approve (or amend) the Proposed ADRs needed in Phase 1: 010, 014, 015, 026, 028, 029, 030, 032, 033, 036, 037, 039, 042 (ADR-041 accepted 2026-12-15). Each can be approved at the roadmap step that first needs it | Approval |
+| 1 | Approve (or amend) the Proposed ADRs needed in Phase 1: 014, 015, 026, 029, 030, 032, 036, 037 (ADR-041 accepted 2026-12-15; ADR-010, 028, 033, 039 and 042 accepted 2026-12-15 at the step 3 review). Each can be approved at the roadmap step that first needs it | Approval |
 | 2 | Approval to modify native configuration once (ADR-030) and to change `lib/main.dart` / add `lib/main_mock.dart`, both of which touch the existing project | Approval (covered by approving ADR-030 and ADR-041) |
 
 No longer a blocker: version control. The git repository, branch `main`, GitHub remote `origin` and pushed initial commits are in place (ADR-044, Q-45).

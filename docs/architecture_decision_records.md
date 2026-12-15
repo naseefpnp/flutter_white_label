@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified; Phase 1 step 2: ADR-041 accepted, ADR-046 and ADR-047 added)** · Owner topic: decision status
+Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified; Phase 1 step 2: ADR-041 accepted, ADR-046 and ADR-047 added; Phase 1 step 3 review: ADR-010, ADR-028, ADR-033, ADR-039 and ADR-042 accepted)** · Owner topic: decision status
 
 Statuses:
 
@@ -33,24 +33,24 @@ Statuses:
 | 045 | Client application, organization and event are separate concepts; one organization, many client applications | Accepted |
 | 041 | Separate production and mock entrypoints; import-graph exclusion of mock code | Accepted (2026-12-15) |
 | 046 | Import-boundary enforcement by a reusable Dart checker run in the test suite | Accepted |
-| 047 | Generated code (`*.g.dart`, `*.freezed.dart`) committed, with a consistency check | Accepted |
-| 010 | Keep Flutter app at repository root; add sibling folders | Proposed (revised) |
+| 047 | Generated code (`*.g.dart`, `*.freezed.dart`) committed, with a consistency check | Accepted (extended to workspace members in Phase 1 step 3A) |
+| 010 | Keep Flutter app at repository root; sibling folders; Dart pub workspace | Accepted (amended: pub workspace) |
+| 028 | Runtime configuration bundled as a generated asset | Accepted (runtime loading in Phase 1 step 4) |
+| 033 | Shared pure-Dart `client_config` package for app and CLI | Accepted |
+| 039 | Demo environment and demo build identity (compile-time flag withdrawn); `build.demo` in schema 1.0 | Accepted |
+| 042 | Mixed mock/API dependency groups and attached-mock behavior | Accepted |
 | 014 | Application scope and tokens bound to client application | Proposed (API requirement + app behavior) |
 | 015 | Bootstrap endpoint; API entitlements narrow JSON features | Proposed |
 | 021 | Identity link model: star-shaped, no merge, single acting account | Proposed (API requirement + app behavior) |
 | 025 | Markdown module docs are the contract source; OpenAPI optional later | Proposed (revised) |
 | 026 | `flutter_secure_storage` for tokens | Proposed |
 | 027 | SVG logo support | Open |
-| 028 | Runtime configuration bundled as a generated asset | Proposed |
 | 029 | Workflow registry with generated, selective registrant | Proposed |
 | 030 | Native parametrization via generated, gitignored files | Proposed |
 | 031 | Launcher icon and splash generation tooling | Open |
 | 032 | RFC 9457 problem details with stable error codes | Proposed |
-| 033 | Shared `client_config` Dart package for app and CLI | Proposed |
 | 036 | One Freezed model set per module, shared by mock and remote | Proposed |
 | 037 | Mock backend engine design | Proposed |
-| 039 | Demo environment and demo build identity (compile-time flag withdrawn) | Proposed (revised) |
-| 042 | Mixed mock/API dependency groups and attached-mock behavior | Proposed |
 | 043 | API contract lifecycle, roles and change classification | Proposed |
 | 012, 013, 020, 022, 023, 024 | Backend structure, tenant keys, tokens, RBAC, Redis, identifiers | Transferred |
 
@@ -106,7 +106,7 @@ Statuses:
 - **Decision:** Import boundaries are enforced by a self-contained Dart checker in `tool/import_boundaries/` (only `dart:io` and the analyzer parser, `analyzer` as a dev dependency). It runs in the test suite (`test/architecture/import_boundaries_test.dart`) and from the command line (`dart run tool/check_import_boundaries.dart`). It is the **authoritative** check for ADR-041.
 - **Behavior:** it builds the dependency graph syntactically and follows imports, exports, every URI of conditional imports and exports, and part files, transitively. It fails safely: an unresolvable URI, an unknown package, a missing file (including a missing generated part), a URI escaping the project, a path whose letter case differs from the file system (which a case-insensitive file system would still compile), a symbolic link under `lib/` and a syntax error are violations, never skipped. Every file under `lib/` is checked, not only files reachable from an entrypoint.
 - **Rules** (`tool/import_boundaries/project_rules.dart`): `production-excludes-mock` (closure of `lib/main.dart`), `mock-imports-only-from-mock-side`, `presentation-no-data-access` (no `package:dio`, data sources or `lib/mock` from `lib/features/*/presentation/**`), `no-client-id-checks` (no `clientId` identifier outside `lib/core/config/**` and `lib/core/logging/**`; comments and strings ignored). The workflow-registrant rule is added when the workflow registry is implemented (ADR-029).
-- **Reuse:** the checker's API takes a project root and a rule list and returns violations. It moves into a package unchanged once ADR-010 is approved, and the build CLI (`wl validate`) calls the same API.
+- **Reuse:** the checker's API takes a project root and a rule list and returns violations. It moves into a workspace package unchanged (ADR-010, accepted) when the build CLI is implemented, and the CLI (`wl validate`) calls the same API.
 - **Alternatives:** an analyzer-plugin lint or `custom_lint` rules. Either may be added later for in-editor feedback, but neither replaces this check as the authority.
 - **Trade-offs and limits:** violations appear in test runs, not as editor warnings. The analysis is syntactic, so all conditional-import branches count as reachable (conservative). `no-client-id-checks` matches the `clientId` identifier only; branching on the client application through other expressions is a code-review concern. Until CI exists, enforcement depends on running `flutter test` before each commit.
 
@@ -114,16 +114,41 @@ Statuses:
 
 - **Decision:** `*.g.dart` and `*.freezed.dart` files are committed. They are excluded from analysis. `dart run tool/check_generated.dart [--require-committed]` regenerates all outputs from scratch in a temporary copy (using exactly the committed lockfile) and compares `lib/`, `test/` and `tool/`. It reports **missing**, **stale** (with a diff) and **orphaned** generated files; with `--require-committed` it also reports generated files with uncommitted changes or untracked. It never modifies, restores or deletes working-tree files; fixing is a deliberate developer action. Exit codes: 0 consistent, 1 differences, 2 the check could not run (for example a missing tool, an outdated lockfile or a symbolic link).
 - **Alternatives:** gitignore generated files and run `build_runner` in every build and clone.
-- **Trade-offs:** generated changes are visible in review and builds do not depend on running the generator, at the cost of larger diffs and a check that takes about 20 seconds. Path dependencies are rejected by the check until it is extended for them (needed once `packages/` exists).
+- **Trade-offs:** generated changes are visible in review and builds do not depend on running the generator, at the cost of larger diffs and a check that takes about 20 seconds. Path dependencies are rejected by the check until it is extended for them.
+- **Extension (Phase 1 step 3A, pub workspace per ADR-010):** the check reads the `workspace:` members from the root `pubspec.yaml`, copies each member (its `pubspec.yaml`, `analysis_options.yaml`, `build.yaml` and non-generated `lib/`, `test/`, `tool/` sources) next to the root copy, resolves once at the root with `--offline --enforce-lockfile`, runs `build_runner` in the root and in every member, and compares generated files in every package. The existing guarantees are unchanged and tightened: the working tree is never modified; a symbolic link anywhere in a copied source tree, on a member path or as a copied pubspec/config file aborts with exit 2; a `workspace:` block in any form other than a block list of plain relative paths, a member that is absolute, contains `.`/`..`/empty segments or glob characters, lies inside `lib/`, `test/`, `tool/` or `build/`, is missing, or lacks `resolution: workspace` aborts with exit 2 (a member is never silently skipped); `path:` dependencies in the root or any member still abort. Unit tests: `test/architecture/generated_code_workspace_test.dart`.
 
-## Proposed
-
-### ADR-010 Repository layout (revised)
+**ADR-010 Repository layout with a Dart pub workspace (Accepted 2026-12-15, amended at the Phase 1 step 3 review).**
 
 - **Context:** The product owner requires the existing Flutter project to stay where it is. The original proposal to move it to `apps/mobile` is withdrawn.
-- **Decision:** Keep the app at the root. Add sibling folders `packages/client_config/`, `tools/wl_cli/`, `clients/`, `schemas/` when implementation starts.
-- **Trade-offs:** The root `pubspec.yaml` is the app's; the CLI and package have their own pubspecs. Dart pub workspaces can still be used later. No existing files move.
+- **Decision:** Keep the app at the repository root. Add sibling folders `packages/client_config/`, `tools/wl_cli/`, `clients/` and `schemas/` as implementation needs them. **Amendment:** the root `pubspec.yaml` declares a Dart pub workspace (`workspace:`); every package under `packages/` and `tools/` is a member with `resolution: workspace`. Members share the root `pubspec.lock` and `.dart_tool/`, so the app, the CLI and the packages always resolve identical dependency versions. Members are referenced by package name, never by `path:` dependencies.
+- **Implementation status:** the workspace and `packages/client_config` exist from Phase 1 step 3A. The app depends on `client_config` from step 4; `tools/wl_cli/` follows in step 7.
+- **Trade-offs:** One shared resolution means a dependency upgrade affects all members at once (intended). Package tests run with `dart test` inside the package; the root `flutter test` does not run them. `build_runner` runs per package. No existing files move.
 
+**ADR-028 Runtime configuration bundled as a generated asset (Accepted 2026-12-15).**
+
+- **Decision:** The CLI validates `client.json`, resolves defaults and the selected environment, and writes the resolved runtime configuration, including that environment's data source policy (`runtime.api`), to `assets/generated/runtime_config.json`. The `build` section is never bundled. The app validates the bundled file again with `client_config` before use.
+- **Clarification at acceptance:** the configuration model, validation and resolution live in `packages/client_config` (Phase 1 step 3). Loading the asset in the app, and the "This app cannot start" screen, are **Phase 1 step 4**. Until the CLI exists (step 7), step 4 provides a committed development `runtime_config.json` produced from a sample client through the package.
+- **Trade-offs:** Configuration changes need a rebuild (no remote configuration); in exchange a build is reproducible and contains only one environment's URL.
+
+**ADR-033 Shared configuration package (Accepted 2026-12-15).**
+
+- **Decision:** `packages/client_config` is a **pure-Dart** package (no Flutter dependency) used by the app and the build CLI. It owns the schema 1.0 models (Freezed + json_serializable, generated code committed per ADR-047), the central key lists (the 14 API module keys, feature keys, environment names, navigation destinations, workflow IDs), parsing and validation with all issues reported by JSON path, defaults and environment resolution, and the generator of the JSON Schema file `schemas/client-config/1.0.json`.
+- **Validation design:** two phases. (1) Structural and content validation of the decoded JSON, collecting every issue; (2) only when phase 1 has no errors, building the typed models, followed by cross-field rules (Phase 1 step 3B). Invalid input never throws; parse functions return a success (with warnings) or a failure listing every issue. One structural description in Dart drives both the validator and the generated JSON Schema, so the two cannot drift; content and cross-field rules are Dart-only and the Dart validator is authoritative.
+- **Trade-offs:** Rebuilding the validator instead of using a JSON Schema validator at runtime keeps the app free of a schema-engine dependency and gives precise messages; the JSON Schema remains for editors and documentation and is tested against the Dart validator.
+
+**ADR-039 Demo environment and demo build identity (Accepted 2026-12-15).**
+
+- **Decision:** Environments `demo` (mock), `development`, `staging`, `production` (api, no overrides). Demo builds use separate app IDs (default `.demo` suffix), a demo display name, an optional "DEMO" icon band, a persistent in-app badge, `variant: demo` metadata and separate artifact naming. The earlier compile-time flag (`WL_MOCK_ENABLED`) is **withdrawn**: it relied on dead-code elimination, which is not a guarantee (see ADR-041).
+- **Clarification at acceptance:** the optional `build.demo` object (`androidApplicationId`, `iosBundleId`, `displayName`, `iconBadge`) is part of schema **1.0**. The `demo` environment must use `dataSource: mock` and must not declare `dataSourceOverrides` (Phase 1 step 3B rule).
+- **Trade-offs:** Distinct IDs mean demo builds cannot use the production store listing's testing tracks; distribution needs separate app records or ad-hoc/enterprise-style channels (Q-48).
+
+**ADR-042 Mixed mock/API rules (Accepted 2026-12-15).**
+
+- **Decision:** Dependency groups (identity, files, context, program, participation, independent). Hard rules: identity group single mode; identity `mock` ⇒ all modules `mock`; `files` is `api` when any `api` module consumes file IDs; no mock in `production`. Attached mocks read only the real account ID (never tokens), key data by account, accept real IDs from API modules, never write to the API.
+- **Clarification at acceptance:** the override keys are exactly the 14 API module keys (`ApiModule` in `client_config`, one per document in `docs/api/`). **Production must always use API data sources:** `production` with `dataSource: mock` or with any `dataSourceOverrides` entry is a validation error, never a warning. The rules are enforced by the Dart validator in Phase 1 step 3B; environment resolution must be deterministic for identical inputs.
+- **Trade-offs:** Some combinations are disallowed. Cross-boundary effects (e.g. mocked registration granting real access) are not simulated and are listed as limitations.
+
+## Proposed
 
 ### ADR-014 Application scope and token binding
 
@@ -149,10 +174,6 @@ Statuses:
 
 `flutter_secure_storage`. Clear stale Keychain tokens on first launch after reinstall.
 
-### ADR-028 Runtime config as a bundled asset
-
-The CLI writes the resolved runtime config, including the selected environment's data source policy, to `assets/generated/runtime_config.json`.
-
 ### ADR-029 Workflow registry
 
 Fixed slots; approved implementations by ID; generated registrant imports only selected custom workflows, and the import-graph check verifies unselected ones are unreachable. Each workflow must include mock behavior.
@@ -165,10 +186,6 @@ One-time native change to read generated, gitignored files; the CLI never edits 
 
 RFC 9457 problem details plus `code` and `requestId`. Mock data sources produce the same error bodies.
 
-### ADR-033 Shared configuration package
-
-`packages/client_config` used by app and CLI.
-
 ### ADR-036 One model set per module
 
 - **Decision:** Freezed + json_serializable models in each feature's `data/models/`, matching the API field tables; used by both data sources, repositories and presentation. No separate DTO/entity layers and no mock-only models.
@@ -178,16 +195,6 @@ RFC 9457 problem details plus `code` and `requestId`. Mock data sources produce 
 
 - **Decision:** `lib/mock/` provides an in-memory store seeded from JSON-shaped Dart fixtures parsed through the real models, a mock clock, latency profiles, failure injection, scenarios, mock authentication (OTP, tokens, refresh rotation, linking, switching) and a debug control panel. Mock data sources throw the same `ApiException` as remote ones and pass through the same `AuthenticatedExecutor`, so session expiry and errors behave identically.
 - **Trade-offs:** Real engineering effort per module (validation, filtering, pagination), justified because mocks are permanent and power demos and tests. Dart fixtures (rather than JSON asset files declared in `pubspec.yaml`) live under `lib/mock/`, so they are outside the production entrypoint's import graph (ADR-041); asset files would be bundled into every build.
-
-### ADR-039 Demo environment and demo build identity (revised)
-
-- **Decision:** Environments `demo` (mock), `development`, `staging`, `production` (api, no overrides). Demo builds use separate app IDs (default `.demo` suffix), a demo display name, an optional "DEMO" icon band, a persistent in-app badge, `variant: demo` metadata and separate artifact naming. The earlier compile-time flag (`WL_MOCK_ENABLED`) is **withdrawn**: it relied on dead-code elimination, which is not a guarantee (see ADR-041).
-- **Trade-offs:** Distinct IDs mean demo builds cannot use the production store listing's testing tracks; distribution needs separate app records or ad-hoc/enterprise-style channels (Q-48).
-
-### ADR-042 Mixed mock/API rules
-
-- **Decision:** Dependency groups (identity, files, context, program, participation, independent). Hard rules: identity group single mode; identity `mock` ⇒ all modules `mock`; `files` is `api` when any `api` module consumes file IDs; no mock in `production`. Attached mocks read only the real account ID (never tokens), key data by account, accept real IDs from API modules, never write to the API.
-- **Trade-offs:** Some combinations are disallowed. Cross-boundary effects (e.g. mocked registration granting real access) are not simulated and are listed as limitations.
 
 ### ADR-043 Contract lifecycle
 

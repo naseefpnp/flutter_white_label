@@ -1,0 +1,2 @@
+# Lint policy is shared with the app (one policy for the repository).
+include: ../../analysis_options.yaml

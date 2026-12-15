@@ -10,9 +10,9 @@ Status: **Draft for review (revised for Flutter-only, mock-first scope)** · Own
 
 **Observed in the repository (2026-12-14):** Flutter 3.50.2 stable, Dart SDK `^3.14.2`, Flutter app at the repository root (`lib/`, `test/`, `android/`, `ios/`; the generated `web/`, `macos/`, `linux/`, `windows/` targets were removed in Phase 1 step 1), `material_ui` package for Material widgets, `flutter_lints`, iOS deployment target 15.0, placeholder IDs `com.example.flutter_white_label` / `com.example.flutterWhiteLabel`.
 
-**The existing project structure is preserved.** Nothing is moved. New top-level folders are added beside the existing ones (section 2) only after approval of ADR-010. The product targets Android and iOS only (Q-04 resolved). The web, Windows, Linux and macOS platform folders were removed in Phase 1 step 1 (ADR-011).
+**The existing project structure is preserved.** Nothing is moved. New top-level folders are added beside the existing ones (section 2, ADR-010 accepted with a Dart pub workspace). The product targets Android and iOS only (Q-04 resolved). The web, Windows, Linux and macOS platform folders were removed in Phase 1 step 1 (ADR-011).
 
-## 2. Repository layout (Proposed, ADR-010 revised)
+## 2. Repository layout (Accepted, ADR-010)
 
 ```text
 flutter_white_label/                 # repository root = Flutter app (unchanged location)
@@ -23,17 +23,19 @@ flutter_white_label/                 # repository root = Flutter app (unchanged 
 │   └── generated/                   # CLI output (gitignored): runtime config, logos, fonts
 ├── android/  ios/                   # native projects (one-time parametrization, ADR-030)
 ├── packages/
-│   └── client_config/               # NEW: pure Dart config models, validation, migrations (app + CLI)
+│   └── client_config/               # pure Dart config models, keys, validation, JSON Schema generator (app + CLI); Phase 1 step 3
 ├── tools/
 │   └── wl_cli/                      # NEW: Dart build-generation CLI
 ├── clients/                         # NEW: one directory per client application (non-secret)
 ├── schemas/
-│   └── client-config/               # NEW: JSON Schema per config schema version
+│   └── client-config/               # generated JSON Schema per config schema version (from client_config) + CHANGELOG
 ├── docs/                            # planning and API contract documents
-└── pubspec.yaml                     # existing app pubspec
+└── pubspec.yaml                     # existing app pubspec; also the pub workspace root
 ```
 
 No `backend/` folder exists or will be added.
+
+**Pub workspace (ADR-010 amendment).** The root `pubspec.yaml` lists the workspace members (`workspace: [packages/client_config]`, later `tools/wl_cli`); each member declares `resolution: workspace`. All members share the root `pubspec.lock` and `.dart_tool/`, so the app, CLI and packages resolve identical versions. Members depend on each other by package name, never through `path:` dependencies. Commands per package: `dart test` and `dart run build_runner build` run inside the member directory; the root `flutter test` covers only the app; `dart run tool/check_generated.dart` at the root checks generated code in the root and in every member (ADR-047).
 
 ## 3. Application structure (`lib/`)
 
@@ -267,7 +269,7 @@ Repositories receive the interface. Screens and Cubits never see which implement
 
 In an all-mock configuration, no Dio client for the API is registered. Any accidental remote call fails immediately instead of reaching a network.
 
-### 7.4 Mixed mock/API configurations (Proposed, ADR-042)
+### 7.4 Mixed mock/API configurations (Accepted, ADR-042)
 
 Mixed configurations exist to integrate the backend module by module, and are only allowed in the mock variant. Modules depend on each other, so mixing follows rules.
 
@@ -444,6 +446,8 @@ Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses 
 | Models (dev) | `build_runner`, `freezed`, `json_serializable` | `^2.17.1` (2.17.1), `^4.0.3` (4.0.3), `^6.15.2` (6.15.2) | Added (step 2) |
 | Testing (dev) | `bloc_test`, `mocktail` | `^10.0.2` (10.0.2), `^1.0.5` (1.0.5) | Added (step 2) |
 | Architecture checks (dev) | `analyzer` | `^14.7.0` (14.7.0) | Added (step 2, ADR-046) |
+| `client_config` package (runtime) | `freezed_annotation`, `json_annotation` | same ranges as the app (shared lockfile) | Added (step 3A) |
+| `client_config` package (dev) | `build_runner`, `freezed`, `json_serializable`, `test`, `json_schema` | same generator ranges; `test` `^1.32.0` (1.32.0); `json_schema` `^5.2.2` (5.2.2; used only by tests to check the generated JSON Schema, Draft 2020-12) | Added (step 3A) |
 | HTTP test adapter | `http_mock_adapter` or a custom Dio `HttpClientAdapter` | — | Deferred to step 5 |
 | Secure storage | `flutter_secure_storage` | — | Proposed (ADR-026); step 5 |
 | Localization | `flutter_localizations`, `intl` | — | Proposed |
@@ -452,6 +456,7 @@ Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses 
 | Local cache | depends on Q-19 | — | Open |
 
 - `equatable` is not used: Freezed provides value equality.
+- `client_config` is pure Dart: no Flutter dependency, so the CLI can use it. `json_schema` is a development dependency only; the app and CLI validate with the Dart validator, never a JSON Schema engine.
 - Compatibility with Flutter 3.50.2 / Dart 3.14.2 was verified before adding. `package:flutter/material.dart` is deprecated in favor of `material_ui`; `go_router` 18 imports `material_ui` and `cupertino_ui`, and `flutter_bloc` uses only `flutter/widgets.dart`, so no package pulls in the deprecated library.
 - Freezed 4 no longer accepts `final` inside constructor parameters (a Dart 3.13 language change).
 - The mock layer requires no additional dependencies. The import-boundary checker (ADR-046) uses the analyzer parser; generated code is committed and checked (ADR-047).

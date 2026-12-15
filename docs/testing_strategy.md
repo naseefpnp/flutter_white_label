@@ -102,8 +102,10 @@ Parity tests are therefore a guarantee about **this repository's consistency** (
 
 ### 2.9 Configuration validation tests
 
-- `packages/client_config`: every rule has valid and invalid fixtures; defaults; schema migrations (before/after fixtures per step).
-- JSON Schema file and Dart validator agree on shared fixtures.
+- `packages/client_config`: every rule has valid and invalid fixtures (a mutation table: one change per case, expected code and JSON path); all errors are collected in one run; validation and resolution are deterministic for identical input; model round-trip (`fromJson` → `toJson` → `fromJson`); defaults (step 3B); schema migrations once a second schema version exists (before/after fixtures per step). The API module keys are tested against the files in `docs/api/`. Duplicate object keys are tested at the root, in nested objects and in objects inside arrays; integral numbers (`12.0`) are accepted and normalized to `int` while fractional numbers and out-of-range values are rejected.
+- Package tests run with `dart test` inside `packages/client_config` (the root `flutter test` does not run them).
+- JSON Schema: the committed `schemas/client-config/1.0.json` equals the generator output; it declares and is parsed as Draft 2020-12; valid fixtures pass both validators and every **structural** invalid case fails both. **Dart-only** rules (content rules in free-form `params`, cross-field and semantic rules) are listed explicitly as passing the schema and failing Dart, so the difference stays visible instead of being hidden.
+- Format validation is tested explicitly, not assumed: a test shows that Draft 2020-12 `format` is not asserted by default, and every enforced format (email, URL, color, ULID, semantic version, locale, asset path) is rejected through `pattern` without enabling format validation.
 - All real configurations in `clients/` validated in every run.
 - App startup with an invalid bundled config shows the error screen and makes no data source calls.
 
@@ -153,7 +155,8 @@ Backend tests (API feature tests, tenant isolation suites, authorization tests) 
 |------|------|-------------|
 | Static analysis | Phase 1 step 2 | `flutter analyze` with zero issues: `flutter_lints` plus the explicit stricter rule set and strict analyzer modes in `analysis_options.yaml`; generated files excluded |
 | Import boundaries | Phase 1 step 2 | `test/architecture/` passes (ADR-046): `lib/main.dart` closure free of mock code; mock-side files imported only from the mock side; no Dio, data sources or mocks in presentation; no `clientId` outside `core/config` and `core/logging`; unresolved URIs and syntax errors fail. The checker's self-tests cover transitive imports, exports, conditional imports, parts and fail-safe cases |
-| Generated code | From the first generated file | `dart run tool/check_generated.dart --require-committed` reports no missing, stale, orphaned or uncommitted generated files (ADR-047). The check never modifies the working tree |
+| Generated code | From the first generated file | `dart run tool/check_generated.dart --require-committed` reports no missing, stale, orphaned or uncommitted generated files in the root package and every pub workspace member (ADR-047). The check never modifies the working tree |
+| Workspace package tests | Phase 1 step 3A | `dart test` passes in every workspace member (`packages/client_config`); `dart analyze` clean there |
 | Formatting | Phase 1 | `dart format` clean |
 | Unit, model, mock, repository, Cubit tests | Phase 1 | Pass; coverage target Proposed ≥ 80% for `core/`, `lib/mock/`, `packages/client_config`, CLI; ≥ 70% for features |
 | Parity tests (mock vs remote) | Each feature phase | Pass for every repository method (minimum case set in 2.4.1) |

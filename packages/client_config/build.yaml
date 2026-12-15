@@ -1,0 +1,9 @@
+targets:
+  $default:
+    builders:
+      json_serializable:
+        options:
+          # Nested models serialize to plain JSON maps.
+          explicit_to_json: true
+          # Absent optional values stay absent (null and absent mean the same).
+          include_if_null: false
