@@ -64,7 +64,7 @@ The existing Flutter project stays where it is; nothing is moved. No backend fol
 | 026, 028, 030, 032, 033 | Secure storage, bundled runtime config, native parametrization, error format, shared config package | Phase 1 |
 | 036, 037 | One model set per module; mock backend engine | Phase 1 |
 | 039 (revised) | Demo environment and demo build identity; compile-time flag withdrawn | Phase 1 |
-| 041 | Production/mock entrypoint separation with import-graph exclusion | Phase 1 |
+| 041 | Production/mock entrypoint separation with import-graph exclusion | **Accepted 2026-12-15** (Phase 1 step 2 review); see ADR-046 and ADR-047 for the step 2 decisions |
 | 042 | Mixed mock/API dependency groups and attached-mock rules | Phase 1 (validation rules) |
 | 029 | Workflow registry with selective registrant | Phase 1 (generator), used Phase 4+ |
 | 043 | Contract lifecycle, roles and change classes | Before any contract moves past `Proposed` |
@@ -205,7 +205,7 @@ There are no open product questions blocking Phase 1 (Q-01, Q-04, Q-45 resolved)
 
 | # | Blocker | Type |
 |---|---------|------|
-| 1 | Approve (or amend) the Proposed ADRs needed in Phase 1: 010, 014, 015, 026, 028, 029, 030, 032, 033, 036, 037, 039, 041, 042 | Approval |
+| 1 | Approve (or amend) the Proposed ADRs needed in Phase 1: 010, 014, 015, 026, 028, 029, 030, 032, 033, 036, 037, 039, 042 (ADR-041 accepted 2026-12-15). Each can be approved at the roadmap step that first needs it | Approval |
 | 2 | Approval to modify native configuration once (ADR-030) and to change `lib/main.dart` / add `lib/main_mock.dart`, both of which touch the existing project | Approval (covered by approving ADR-030 and ADR-041) |
 
 No longer a blocker: version control. The git repository, branch `main`, GitHub remote `origin` and pushed initial commits are in place (ADR-044, Q-45).

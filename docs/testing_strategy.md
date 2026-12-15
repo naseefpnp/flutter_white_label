@@ -82,7 +82,7 @@ Parity tests are therefore a guarantee about **this repository's consistency** (
 - Header interceptor, error mapper, envelope parser.
 - `RefreshCoordinator`: single in-flight refresh under concurrent `401`s; retry once; `refresh_token_invalid` ends the session.
 - `AuthenticatedExecutor` behaves the same over mock and remote sources.
-- `DataSourcePolicy`: default mode, overrides, production rejects overrides, compile-time flag.
+- `DataSourcePolicy`: default mode, overrides, production rejects overrides; the production-variant startup assertion rejects any configuration other than `api` with no overrides (ADR-041).
 
 ### 2.6 Cubit/BLoC tests
 
@@ -151,7 +151,9 @@ Backend tests (API feature tests, tenant isolation suites, authorization tests) 
 
 | Gate | From | Requirement |
 |------|------|-------------|
-| Static analysis | Phase 1 | `flutter analyze` / `dart analyze` with zero warnings (lint set decided Phase 1, stricter than `flutter_lints`); import-boundary rules (no Dio/mock imports in presentation; no `clientId` checks) |
+| Static analysis | Phase 1 step 2 | `flutter analyze` with zero issues: `flutter_lints` plus the explicit stricter rule set and strict analyzer modes in `analysis_options.yaml`; generated files excluded |
+| Import boundaries | Phase 1 step 2 | `test/architecture/` passes (ADR-046): `lib/main.dart` closure free of mock code; mock-side files imported only from the mock side; no Dio, data sources or mocks in presentation; no `clientId` outside `core/config` and `core/logging`; unresolved URIs and syntax errors fail. The checker's self-tests cover transitive imports, exports, conditional imports, parts and fail-safe cases |
+| Generated code | From the first generated file | `dart run tool/check_generated.dart --require-committed` reports no missing, stale, orphaned or uncommitted generated files (ADR-047). The check never modifies the working tree |
 | Formatting | Phase 1 | `dart format` clean |
 | Unit, model, mock, repository, Cubit tests | Phase 1 | Pass; coverage target Proposed ≥ 80% for `core/`, `lib/mock/`, `packages/client_config`, CLI; ≥ 70% for features |
 | Parity tests (mock vs remote) | Each feature phase | Pass for every repository method (minimum case set in 2.4.1) |

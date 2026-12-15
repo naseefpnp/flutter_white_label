@@ -180,7 +180,7 @@ Rules:
 - `production` must use `dataSource: api` and no overrides.
 - `demo` must use `dataSource: mock` (client previews and demonstrations without a backend).
 - The CLI bundles **only the selected environment** as `runtime.api = { dataSource, baseUrl, dataSourceOverrides }`, so a build never contains other environments' URLs.
-- The environment determines the build variant: any `mock` module → mock variant (`lib/main_mock.dart`); all `api` → production variant (`lib/main.dart`, which cannot contain mock code). See [mobile_architecture.md §7.1–7.2](mobile_architecture.md#71-build-variants-and-entrypoints-proposed-adr-041).
+- The environment determines the build variant: any `mock` module → mock variant (`lib/main_mock.dart`); all `api` → production variant (`lib/main.dart`, which cannot contain mock code). See [mobile_architecture.md §7.1–7.2](mobile_architecture.md#71-build-variants-and-entrypoints-accepted-adr-041).
 - Mixed configurations must satisfy the dependency-group rules in [mobile_architecture.md §7.4](mobile_architecture.md#74-mixed-mockapi-configurations-proposed-adr-042): identity group (`bootstrap`, `authentication`, `profile`) uses one mode; if identity is `mock`, all modules are `mock`; `files` is `api` whenever an `api` module accepts file IDs. Violations are errors; split context, program or participation groups are warnings.
 
 ### 3.5 `runtime.branding`

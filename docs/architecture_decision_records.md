@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified)** · Owner topic: decision status
+Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified; Phase 1 step 2: ADR-041 accepted, ADR-046 and ADR-047 added)** · Owner topic: decision status
 
 Statuses:
 
@@ -27,10 +27,13 @@ Statuses:
 | 034 | Repository is Flutter frontend + build tooling only | Accepted |
 | 035 | Mock-first data layer with centralized mock/API selection | Accepted |
 | 038 | Per-module API contract documents in `docs/api/` | Accepted |
-| 011 | Android and iOS only; remove web, Windows, Linux, macOS targets in Phase 1 | Accepted (Phase 1 action, not yet executed) |
+| 011 | Android and iOS only; remove web, Windows, Linux, macOS targets in Phase 1 | Accepted (executed in Phase 1 step 1) |
 | 040 | Internal feature key `sessions`; user-visible label configurable (e.g. "Agenda") | Accepted |
 | 044 | Git version control before Phase 1 implementation (implemented: `main` branch, GitHub remote `origin`) | Accepted |
 | 045 | Client application, organization and event are separate concepts; one organization, many client applications | Accepted |
+| 041 | Separate production and mock entrypoints; import-graph exclusion of mock code | Accepted (2026-12-15) |
+| 046 | Import-boundary enforcement by a reusable Dart checker run in the test suite | Accepted |
+| 047 | Generated code (`*.g.dart`, `*.freezed.dart`) committed, with a consistency check | Accepted |
 | 010 | Keep Flutter app at repository root; add sibling folders | Proposed (revised) |
 | 014 | Application scope and tokens bound to client application | Proposed (API requirement + app behavior) |
 | 015 | Bootstrap endpoint; API entitlements narrow JSON features | Proposed |
@@ -47,7 +50,6 @@ Statuses:
 | 036 | One Freezed model set per module, shared by mock and remote | Proposed |
 | 037 | Mock backend engine design | Proposed |
 | 039 | Demo environment and demo build identity (compile-time flag withdrawn) | Proposed (revised) |
-| 041 | Separate production and mock entrypoints; import-graph exclusion of mock code | Proposed |
 | 042 | Mixed mock/API dependency groups and attached-mock behavior | Proposed |
 | 043 | API contract lifecycle, roles and change classification | Proposed |
 | 012, 013, 020, 022, 023, 024 | Backend structure, tenant keys, tokens, RBAC, Redis, identifiers | Transferred |
@@ -90,6 +92,29 @@ Statuses:
 **ADR-045 Client application ≠ organization (Accepted 2026-12-15, Q-01).** Client applications, organizations and events are separate concepts with separate identifiers. One organization can own multiple client applications (one organization app and any number of event apps). Each client application has its own `client.id`, configuration directory, store identity and build.
 
 **ADR-038 Per-module API docs.** Each module has a document in `docs/api/` following a fixed template; [api_contract.md](api_contract.md) holds shared conventions. All contracts are labeled proposed until the backend implements and verifies them.
+
+**ADR-041 Production/mock entrypoint separation (Accepted 2026-12-15, Phase 1 step 2 review).**
+
+- **Context:** Production builds must not contain or expose mock data sources, seeded accounts or mock controls. Relying on tree-shaking of constant-false branches is optimizer behavior that a single stray reference defeats.
+- **Decision:** Two entrypoints. `lib/main.dart` (production variant) never imports, directly or transitively, `lib/mock/**`, `lib/main_mock.dart` or any `*_mock_datasource.dart`. `lib/main_mock.dart` adds mock registrations that override remote ones. Guarantees: the import-boundary rules and the import-graph closure check of the import-boundary checker (ADR-046; authoritative, reused by the CLI), a startup assertion in the production entrypoint, and a post-build sentinel scan as a backstop. `production` can only build the production variant.
+- **Clarification at acceptance:** the *mock side* is `lib/mock/**`, `lib/main_mock.dart` and every `*_mock_datasource.dart`. Mock data source files live in feature folders and may import `lib/mock/**`; no other file under `lib/` may import mock-side files (for example, a feature's registration file must not import its mock data source). `test/**` is not restricted.
+- **Implementation status:** the import rules and the closure check of `lib/main.dart` are enforced from Phase 1 step 2. The two entrypoints, the startup assertion and the sentinel scan are implemented in roadmap Phase 1 steps 4, 6 and 7.
+- **Trade-offs:** Two entrypoints to maintain and checks to build. In return, exclusion is structural and verifiable, not optimizer-dependent. The sentinel scan detects inclusion but cannot prove absence alone.
+
+**ADR-046 Import-boundary enforcement by a reusable Dart checker (Accepted 2026-12-15).**
+
+- **Decision:** Import boundaries are enforced by a self-contained Dart checker in `tool/import_boundaries/` (only `dart:io` and the analyzer parser, `analyzer` as a dev dependency). It runs in the test suite (`test/architecture/import_boundaries_test.dart`) and from the command line (`dart run tool/check_import_boundaries.dart`). It is the **authoritative** check for ADR-041.
+- **Behavior:** it builds the dependency graph syntactically and follows imports, exports, every URI of conditional imports and exports, and part files, transitively. It fails safely: an unresolvable URI, an unknown package, a missing file (including a missing generated part), a URI escaping the project, a path whose letter case differs from the file system (which a case-insensitive file system would still compile), a symbolic link under `lib/` and a syntax error are violations, never skipped. Every file under `lib/` is checked, not only files reachable from an entrypoint.
+- **Rules** (`tool/import_boundaries/project_rules.dart`): `production-excludes-mock` (closure of `lib/main.dart`), `mock-imports-only-from-mock-side`, `presentation-no-data-access` (no `package:dio`, data sources or `lib/mock` from `lib/features/*/presentation/**`), `no-client-id-checks` (no `clientId` identifier outside `lib/core/config/**` and `lib/core/logging/**`; comments and strings ignored). The workflow-registrant rule is added when the workflow registry is implemented (ADR-029).
+- **Reuse:** the checker's API takes a project root and a rule list and returns violations. It moves into a package unchanged once ADR-010 is approved, and the build CLI (`wl validate`) calls the same API.
+- **Alternatives:** an analyzer-plugin lint or `custom_lint` rules. Either may be added later for in-editor feedback, but neither replaces this check as the authority.
+- **Trade-offs and limits:** violations appear in test runs, not as editor warnings. The analysis is syntactic, so all conditional-import branches count as reachable (conservative). `no-client-id-checks` matches the `clientId` identifier only; branching on the client application through other expressions is a code-review concern. Until CI exists, enforcement depends on running `flutter test` before each commit.
+
+**ADR-047 Generated code is committed and checked (Accepted 2026-12-15).**
+
+- **Decision:** `*.g.dart` and `*.freezed.dart` files are committed. They are excluded from analysis. `dart run tool/check_generated.dart [--require-committed]` regenerates all outputs from scratch in a temporary copy (using exactly the committed lockfile) and compares `lib/`, `test/` and `tool/`. It reports **missing**, **stale** (with a diff) and **orphaned** generated files; with `--require-committed` it also reports generated files with uncommitted changes or untracked. It never modifies, restores or deletes working-tree files; fixing is a deliberate developer action. Exit codes: 0 consistent, 1 differences, 2 the check could not run (for example a missing tool, an outdated lockfile or a symbolic link).
+- **Alternatives:** gitignore generated files and run `build_runner` in every build and clone.
+- **Trade-offs:** generated changes are visible in review and builds do not depend on running the generator, at the cost of larger diffs and a check that takes about 20 seconds. Path dependencies are rejected by the check until it is extended for them (needed once `packages/` exists).
 
 ## Proposed
 
@@ -158,12 +183,6 @@ RFC 9457 problem details plus `code` and `requestId`. Mock data sources produce 
 
 - **Decision:** Environments `demo` (mock), `development`, `staging`, `production` (api, no overrides). Demo builds use separate app IDs (default `.demo` suffix), a demo display name, an optional "DEMO" icon band, a persistent in-app badge, `variant: demo` metadata and separate artifact naming. The earlier compile-time flag (`WL_MOCK_ENABLED`) is **withdrawn**: it relied on dead-code elimination, which is not a guarantee (see ADR-041).
 - **Trade-offs:** Distinct IDs mean demo builds cannot use the production store listing's testing tracks; distribution needs separate app records or ad-hoc/enterprise-style channels (Q-48).
-
-### ADR-041 Production/mock entrypoint separation
-
-- **Context:** Production builds must not contain or expose mock data sources, seeded accounts or mock controls. Relying on tree-shaking of constant-false branches is optimizer behavior that a single stray reference defeats.
-- **Decision:** Two entrypoints. `lib/main.dart` (production variant) never imports, directly or transitively, `lib/mock/**`, `lib/main_mock.dart` or any `*_mock_datasource.dart`. `lib/main_mock.dart` adds mock registrations that override remote ones. Guarantees: import-boundary lint plus a CLI import-graph check (authoritative), a startup assertion in the production entrypoint, and a post-build sentinel scan as a backstop. `production` can only build the production variant.
-- **Trade-offs:** Two entrypoints to maintain and a CLI check to build. In return, exclusion is structural and verifiable, not optimizer-dependent. The sentinel scan detects inclusion but cannot prove absence alone.
 
 ### ADR-042 Mixed mock/API rules
 

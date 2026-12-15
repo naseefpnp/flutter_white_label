@@ -152,7 +152,7 @@ flowchart LR
   DS -.api mode.-> RM[RemoteDataSource<br/>Dio]
 ```
 
-Screens and Cubits never import data sources, Dio or `lib/mock`. An import-boundary lint (Phase 1) enforces this.
+Screens and Cubits never import data sources, Dio or `lib/mock`. The import-boundary check enforces this (rule `presentation-no-data-access`, ADR-046).
 
 ## 5. Layer responsibilities
 
@@ -210,7 +210,7 @@ Tests use latency `none`, a fixed random seed and a pinned clock. Demos use `rea
 
 ## 7. Centralized data source selection and production isolation
 
-### 7.1 Build variants and entrypoints (Proposed, ADR-041)
+### 7.1 Build variants and entrypoints (Accepted, ADR-041)
 
 The app has **two entrypoints**. Which one is compiled decides whether mock code can exist in the binary at all.
 
@@ -233,8 +233,8 @@ Guarantee chain for production builds:
 | # | Control | Type |
 |---|---------|------|
 | 1 | Feature modules register **only remote** data sources. Mock registrations live in `lib/mock/registrations/` and replace remote registrations in the mock entrypoint only | Structure |
-| 2 | Import rule: only `lib/mock/**`, `lib/main_mock.dart` and `test/**` may import `lib/mock/**` or any `*_mock_datasource.dart`. Enforced by an import-boundary lint | Static check |
-| 3 | Import-graph verification: the CLI (`wl validate`, also run in the test suite) computes the transitive import closure of `lib/main.dart` and fails if any forbidden path is reachable | Static check (authoritative) |
+| 2 | Import rule: only the mock side (`lib/mock/**`, `lib/main_mock.dart` and `*_mock_datasource.dart` files) may import mock-side files; `test/**` is unrestricted. Enforced by the import-boundary check (ADR-046) from Phase 1 step 2 | Static check |
+| 3 | Import-graph verification: the import-boundary checker (ADR-046; in the test suite from Phase 1 step 2, reused by `wl validate` from step 7) computes the transitive closure of `lib/main.dart` over imports, exports, all conditional-import URIs and part files, and fails if any forbidden path is reachable or any URI cannot be resolved | Static check (authoritative) |
 | 4 | Production entrypoint startup assertion: if the bundled runtime config is not `dataSource: api` with no overrides, the app stops with a configuration error and makes no data calls | Runtime check |
 | 5 | Post-build sentinel scan: `MockBackend` uses a unique marker string at runtime. After a production-variant build, the CLI searches the compiled app library (`libapp.so` per ABI on Android, `App.framework` on iOS) for that marker and fails the build if it is found | Backstop (finding the marker proves inclusion; not finding it is strong evidence but not proof on its own) |
 
@@ -325,7 +325,7 @@ Demo builds are mock-variant builds of the `demo` environment, distinguished in 
 | Refresh and retry | `AuthenticatedExecutor` wraps calls in **both** remote and mock data sources: on `401 unauthenticated` it refreshes once and retries; on `refresh_token_invalid` it ends the session. Mock and api modes therefore exercise the same session-expiry path |
 | Response parsing | `ApiResponseParser.single / page`, problem-details parsing into `ApiException` |
 | Error mapping | `ErrorMapper` (`ApiException`/`NetworkException` → `AppFailure`, per [api_contract.md §7.1](api_contract.md#71-common-error-codes)); global handling of `426`, `client_app_disabled`, `maintenance` |
-| Secure storage | `flutter_secure_storage` (Proposed, ADR-026) |
+| Secure storage | `flutter_secure_storage` (Proposed, ADR-026; added in Phase 1 step 5) |
 | Retries | GETs only, with backoff; POSTs only with idempotency keys |
 | ETag | Remote data sources send `If-None-Match` and return cached data on `304` |
 
@@ -428,22 +428,30 @@ Frontend flows are specified in [authentication_and_identity.md](authentication_
 
 ## 17. Client-specific extensions
 
-Only through the workflow registry ([extension_architecture.md](extension_architecture.md)). Shared code never checks `clientId`; a lint rule flags `clientId` references outside `core/config` and logging. Custom workflows also need mock behavior for any API they use.
+Only through the workflow registry ([extension_architecture.md](extension_architecture.md)). Shared code never checks `clientId`; the import-boundary check flags `clientId` identifiers outside `core/config` and `core/logging` (rule `no-client-id-checks`, ADR-046). Custom workflows also need mock behavior for any API they use.
 
-## 18. Dependencies (planned, not added)
+## 18. Dependencies
 
-| Purpose | Package | Status |
-|---------|---------|--------|
-| State management | `flutter_bloc`, `bloc` | Approved |
-| Routing | `go_router` | Approved |
-| HTTP | `dio` | Approved |
-| DI | `get_it` | Approved |
-| Models | `freezed`, `freezed_annotation`, `json_serializable`, `json_annotation`, `build_runner` | Approved |
-| Secure storage | `flutter_secure_storage` | Proposed (ADR-026) |
-| Testing | `bloc_test`, `mocktail`, `http_mock_adapter` (or a custom Dio `HttpClientAdapter` for remote data source tests) | Proposed |
-| Localization | `flutter_localizations`, `intl` | Proposed |
-| Push | depends on Q-10 | Open |
-| Crash reporting | depends on Q-20 | Open |
-| Local cache | depends on Q-19 | Open |
+Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses caret ranges; the committed `pubspec.lock` pins exact versions.
 
-The mock layer requires no additional dependencies. The import-graph verification is implemented in the CLI (pure Dart, using the analyzer or a simple import parser; dependency choice in Phase 1).
+| Purpose | Package | Range (locked) | Status |
+|---------|---------|----------------|--------|
+| State management | `flutter_bloc` | `^9.1.3` (9.1.3; `bloc` 9.2.3) | Added (step 2) |
+| Routing | `go_router` | `^18.2.1` (18.2.1) | Added (step 2) |
+| HTTP | `dio` | `^5.11.1` (5.11.1) | Added (step 2) |
+| DI | `get_it` | `^9.3.0` (9.3.0) | Added (step 2) |
+| Models (runtime) | `freezed_annotation`, `json_annotation` | `^3.1.0` (3.1.0), `^4.12.0` (4.12.0) | Added (step 2) |
+| Models (dev) | `build_runner`, `freezed`, `json_serializable` | `^2.17.1` (2.17.1), `^4.0.3` (4.0.3), `^6.15.2` (6.15.2) | Added (step 2) |
+| Testing (dev) | `bloc_test`, `mocktail` | `^10.0.2` (10.0.2), `^1.0.5` (1.0.5) | Added (step 2) |
+| Architecture checks (dev) | `analyzer` | `^14.7.0` (14.7.0) | Added (step 2, ADR-046) |
+| HTTP test adapter | `http_mock_adapter` or a custom Dio `HttpClientAdapter` | — | Deferred to step 5 |
+| Secure storage | `flutter_secure_storage` | — | Proposed (ADR-026); step 5 |
+| Localization | `flutter_localizations`, `intl` | — | Proposed |
+| Push | depends on Q-10 | — | Open |
+| Crash reporting | depends on Q-20 | — | Open |
+| Local cache | depends on Q-19 | — | Open |
+
+- `equatable` is not used: Freezed provides value equality.
+- Compatibility with Flutter 3.50.2 / Dart 3.14.2 was verified before adding. `package:flutter/material.dart` is deprecated in favor of `material_ui`; `go_router` 18 imports `material_ui` and `cupertino_ui`, and `flutter_bloc` uses only `flutter/widgets.dart`, so no package pulls in the deprecated library.
+- Freezed 4 no longer accepts `final` inside constructor parameters (a Dart 3.13 language change).
+- The mock layer requires no additional dependencies. The import-boundary checker (ADR-046) uses the analyzer parser; generated code is committed and checked (ADR-047).
