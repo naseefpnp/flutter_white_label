@@ -1,0 +1,13 @@
+# Code generation options for the app package (ADR-047: generated code is
+# committed and checked). This file applies to the root package only;
+# packages/client_config has its own build.yaml and is unaffected.
+targets:
+  $default:
+    builders:
+      json_serializable:
+        options:
+          # A missing or mistyped field throws CheckedFromJsonException
+          # (naming the class and field) instead of a TypeError, so
+          # ApiResponseParser can report it as an unexpected response while
+          # real programming errors still propagate (Phase 1 step 5, E-3).
+          checked: true
