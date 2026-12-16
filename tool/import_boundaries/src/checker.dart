@@ -461,7 +461,8 @@ final class ImportBoundaryChecker {
         continue;
       }
       for (final edge in _edges[path] ?? const <_Edge>[]) {
-        if (PathPattern.anyMatches(rule.forbidden, edge.target)) {
+        if (PathPattern.anyMatches(rule.forbidden, edge.target) &&
+            !PathPattern.anyMatches(rule.allowed, edge.target)) {
           _violations.add(
             Violation(
               ruleId: rule.id,

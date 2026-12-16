@@ -32,7 +32,8 @@ final class ReachabilityRule extends BoundaryRule {
 }
 
 /// Files matching [from] (and not [except]) must not directly import, export
-/// or include as a part anything matching [forbidden].
+/// or include as a part anything matching [forbidden] (unless it matches
+/// [allowed]).
 final class ImportRule extends BoundaryRule {
   ImportRule({
     required super.id,
@@ -40,9 +41,11 @@ final class ImportRule extends BoundaryRule {
     required List<String> from,
     required List<String> forbidden,
     List<String> except = const [],
+    List<String> allowed = const [],
   }) : from = from.map(PathPattern.new).toList(growable: false),
        except = except.map(PathPattern.new).toList(growable: false),
-       forbidden = forbidden.map(PathPattern.new).toList(growable: false);
+       forbidden = forbidden.map(PathPattern.new).toList(growable: false),
+       allowed = allowed.map(PathPattern.new).toList(growable: false);
 
   /// Files the rule applies to.
   final List<PathPattern> from;
@@ -52,6 +55,10 @@ final class ImportRule extends BoundaryRule {
 
   /// Project paths or external URIs that must not be referenced.
   final List<PathPattern> forbidden;
+
+  /// Targets exempt from [forbidden]: narrow exceptions inside a forbidden
+  /// area (for example one shared file in a forbidden folder).
+  final List<PathPattern> allowed;
 }
 
 /// Files matching [scope] (and not [except]) must not contain any of

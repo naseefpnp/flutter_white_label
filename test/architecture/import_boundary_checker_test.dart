@@ -331,6 +331,268 @@ void main() {
     });
   });
 
+  group('secure storage and credential rules (step 5, E-5)', () {
+    ImportRule rule(String id) =>
+        projectRules.whereType<ImportRule>().singleWhere((r) => r.id == id);
+    const packages = ['app', 'dio', 'flutter', 'flutter_secure_storage'];
+    const plugin =
+        "import 'package:flutter_secure_storage/flutter_secure_storage.dart';\n";
+
+    test('only core/storage may import flutter_secure_storage', () {
+      final confined = rule('secure-storage-confined');
+      final root = createProject({
+        'lib/core/storage/secure_key_value_store.dart': plugin,
+        'lib/core/auth_session/secure_token_store.dart': plugin,
+        'lib/features/s/data/s_repository.dart': plugin,
+        'lib/main.dart': plugin,
+      }, packages: packages);
+      final result = runCheck(root, [confined]);
+      expect(ruleIds(result), [confined.id, confined.id, confined.id]);
+      expect(result.violations.map((v) => v.path), [
+        'lib/core/auth_session/secure_token_store.dart',
+        'lib/features/s/data/s_repository.dart',
+        'lib/main.dart',
+      ]);
+    });
+
+    test('the mock side may not reach real credentials or the network', () {
+      final noCredentials = rule('mock-no-real-credentials');
+      final root = createProject({
+        'lib/mock/auth/store.dart':
+            "import 'package:app/core/storage/secure_key_value_store.dart';\n"
+            "import 'package:app/core/auth_session/secure_token_store.dart';\n"
+            "import 'package:app/core/auth_session/remote_token_refresher.dart';\n"
+            "import 'package:app/core/auth_session/token_store.dart';\n",
+        'lib/main_mock.dart':
+            "import 'package:dio/dio.dart';\n"
+            "import 'core/network/api_client.dart';\n",
+        'lib/features/s/data/datasources/s_mock_datasource.dart': plugin,
+        'lib/core/storage/secure_key_value_store.dart': '',
+        'lib/core/auth_session/secure_token_store.dart': '',
+        'lib/core/auth_session/remote_token_refresher.dart': '',
+        'lib/core/auth_session/token_store.dart': '',
+        'lib/core/network/api_client.dart': "import 'package:dio/dio.dart';\n",
+        'lib/features/s/data/datasources/s_remote_datasource.dart':
+            "import 'package:app/core/network/api_client.dart';\n",
+      }, packages: packages);
+      final result = runCheck(root, [noCredentials]);
+      expect(
+        result.violations.map((v) => '${v.path}:${v.line}'),
+        unorderedEquals([
+          'lib/mock/auth/store.dart:1',
+          'lib/mock/auth/store.dart:2',
+          'lib/mock/auth/store.dart:3',
+          'lib/main_mock.dart:1',
+          'lib/main_mock.dart:2',
+          'lib/features/s/data/datasources/s_mock_datasource.dart:1',
+        ]),
+      );
+    });
+  });
+
+  group('mock-side session and credential rules (step 5, CP5)', () {
+    ImportRule rule(String id) =>
+        projectRules.whereType<ImportRule>().singleWhere((r) => r.id == id);
+    const packages = ['app', 'dio', 'flutter', 'flutter_secure_storage'];
+    final coreFiles = {
+      for (final path in [
+        'lib/core/network/data_source_exception.dart',
+        'lib/core/network/api_client.dart',
+        'lib/core/network/request_context.dart',
+        'lib/core/network/interceptors/access_token_interceptor.dart',
+        'lib/core/storage/secure_key_value_store.dart',
+        'lib/core/auth_session/token_store.dart',
+        'lib/core/auth_session/auth_tokens.dart',
+        'lib/core/auth_session/stored_session.dart',
+        'lib/core/auth_session/secure_token_store.dart',
+        'lib/core/auth_session/remote_token_refresher.dart',
+        'lib/core/auth_session/token_refresher.dart',
+        'lib/core/auth_session/session_controller.dart',
+        'lib/core/auth_session/session_reader.dart',
+        'lib/core/auth_session/session_state.dart',
+      ])
+        path: '',
+    };
+    String imports(List<String> files) =>
+        files.map((f) => "import 'package:app/$f';\n").join();
+
+    test('mock auth may implement TokenStore, never the secure store', () {
+      final root = createProject({
+        ...coreFiles,
+        'lib/mock/auth/mock_token_store.dart': imports([
+          'core/auth_session/token_store.dart',
+          'core/auth_session/stored_session.dart',
+          'core/auth_session/auth_tokens.dart',
+          'core/auth_session/token_refresher.dart',
+          'core/auth_session/secure_token_store.dart',
+          'core/storage/secure_key_value_store.dart',
+        ]),
+      }, packages: packages);
+      final result = runCheck(root, [rule('mock-no-real-credentials')]);
+      expect(result.violations.map((v) => v.line), [5, 6]);
+    });
+
+    test('mock code may use the shared exceptions, not the network', () {
+      final root = createProject({
+        ...coreFiles,
+        'lib/mock/engine/errors.dart': imports([
+          'core/network/data_source_exception.dart',
+          'core/network/api_client.dart',
+          'core/network/request_context.dart',
+          'core/network/interceptors/access_token_interceptor.dart',
+        ]),
+        'lib/features/s/data/datasources/s_mock_datasource.dart': imports([
+          'core/network/data_source_exception.dart',
+        ]),
+      }, packages: packages);
+      final result = runCheck(root, [rule('mock-no-real-credentials')]);
+      expect(result.violations.map((v) => '${v.path}:${v.line}'), [
+        'lib/mock/engine/errors.dart:2',
+        'lib/mock/engine/errors.dart:3',
+        'lib/mock/engine/errors.dart:4',
+      ]);
+    });
+
+    test('mock data sources get SessionReader, never credentials', () {
+      final noCredentials = rule('mock-datasource-no-credentials');
+      final root = createProject({
+        ...coreFiles,
+        'lib/features/s/data/datasources/s_mock_datasource.dart': imports([
+          'core/auth_session/session_reader.dart',
+          'core/auth_session/session_state.dart',
+          'core/auth_session/token_store.dart',
+          'core/auth_session/auth_tokens.dart',
+          'core/auth_session/session_controller.dart',
+        ]),
+        // Mock auth (not a data source) is not limited by this rule.
+        'lib/mock/auth/mock_token_store.dart': imports([
+          'core/auth_session/token_store.dart',
+        ]),
+      }, packages: packages);
+      final result = runCheck(root, [noCredentials]);
+      expect(ruleIds(result), [
+        noCredentials.id,
+        noCredentials.id,
+        noCredentials.id,
+      ]);
+      expect(result.violations.map((v) => v.line), [3, 4, 5]);
+    });
+
+    test('allowed targets narrow forbidden ones only', () {
+      final narrow = ImportRule(
+        id: 'narrow',
+        description: 'Narrow.',
+        from: const ['lib/a/**'],
+        forbidden: const ['lib/b/**'],
+        allowed: const ['lib/b/shared.dart'],
+      );
+      final root = createProject({
+        'lib/a/x.dart':
+            "import '../b/shared.dart';\n"
+            "import '../b/private.dart';\n",
+        'lib/b/shared.dart': '',
+        'lib/b/private.dart': '',
+      });
+      final result = runCheck(root, [narrow]);
+      expect(result.violations.map((v) => v.line), [2]);
+    });
+  });
+
+  group('features and session internals (step 5, P-6)', () {
+    final featuresRule = projectRules.whereType<ImportRule>().singleWhere(
+      (r) => r.id == 'features-no-session-internals',
+    );
+    const sessionFiles = [
+      'session_reader.dart',
+      'session_state.dart',
+      'authenticated_executor.dart',
+      'auth_tokens.dart',
+      'session_controller.dart',
+      'token_store.dart',
+      'secure_token_store.dart',
+      'session_refresh_coordinator.dart',
+      'stored_session.dart',
+      'token_refresher.dart',
+      'remote_token_refresher.dart',
+      'session_access_token_source.dart',
+    ];
+
+    test('features may use SessionReader, SessionState and the executor '
+        'only', () {
+      final root = createProject({
+        for (final f in sessionFiles) 'lib/core/auth_session/$f': '',
+        'lib/features/s/data/s_repository.dart': [
+          for (final f in sessionFiles)
+            "import 'package:app/core/auth_session/$f';\n",
+        ].join(),
+      });
+      final result = runCheck(root, [featuresRule]);
+      expect(result.violations.map((v) => v.line), [
+        for (var line = 4; line <= sessionFiles.length; line++) line,
+      ]);
+      expect(
+        result.violations.map((v) => v.message.split(': ').last),
+        [for (final f in sessionFiles.skip(3)) 'lib/core/auth_session/$f'],
+      );
+    });
+
+    test('the allowlist is exactly the three public session files', () {
+      expect(featuresRule.allowed.map((p) => p.pattern), [
+        'lib/core/auth_session/session_reader.dart',
+        'lib/core/auth_session/session_state.dart',
+        'lib/core/auth_session/authenticated_executor.dart',
+      ]);
+    });
+
+    test('a feature importing auth_tokens.dart is rejected', () {
+      final root = createProject({
+        'lib/core/auth_session/auth_tokens.dart': '',
+        'lib/features/authentication/data/models/auth_session.dart':
+            "import 'package:app/core/auth_session/auth_tokens.dart';\n",
+        'lib/features/s/presentation/screen.dart':
+            "import '../../../core/auth_session/auth_tokens.dart';\n",
+      });
+      final result = runCheck(root, [featuresRule]);
+      expect(result.violations.map((v) => '${v.path}:${v.line}'), [
+        'lib/features/authentication/data/models/auth_session.dart:1',
+        'lib/features/s/presentation/screen.dart:1',
+      ]);
+      expect(
+        result.violations.map((v) => v.message),
+        everyElement(endsWith('lib/core/auth_session/auth_tokens.dart')),
+      );
+    });
+
+    test('presentation is covered too; app/di and the session and network '
+        'infrastructure are not affected', () {
+      final root = createProject({
+        for (final f in sessionFiles) 'lib/core/auth_session/$f': '',
+        'lib/core/network/api_client.dart': '',
+        'lib/features/s/presentation/screen.dart':
+            "import 'package:app/core/auth_session/session_reader.dart';\n"
+            "import 'package:app/core/auth_session/session_controller.dart';\n",
+        'lib/app/di/session_services.dart':
+            "import 'package:app/core/auth_session/session_controller.dart';\n"
+            "import 'package:app/core/auth_session/token_store.dart';\n"
+            "import 'package:app/core/auth_session/auth_tokens.dart';\n",
+        'lib/app/di/network_services.dart':
+            "import 'package:app/core/auth_session/secure_token_store.dart';\n"
+            "import 'package:app/core/auth_session/remote_token_refresher.dart';\n",
+        'lib/app/bootstrap/bootstrap.dart':
+            "import 'package:app/core/auth_session/session_controller.dart';\n",
+        'lib/core/auth_session/secure_token_store.dart':
+            "import 'auth_tokens.dart';\n",
+        'lib/core/auth_session/remote_token_refresher.dart':
+            "import 'auth_tokens.dart';\n"
+            "import 'package:app/core/network/api_client.dart';\n",
+      });
+      final result = runCheck(root, [featuresRule]);
+      expect(result.violations.map((v) => '${v.path}:${v.line}'), [
+        'lib/features/s/presentation/screen.dart:2',
+      ]);
+    });
+  });
+
   group('identifier rule', () {
     final rule = projectRules.whereType<IdentifierRule>().single;
 
