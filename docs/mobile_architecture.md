@@ -52,16 +52,17 @@ lib/
 ├── core/                            # feature-agnostic infrastructure
 │   ├── config/                      # load RuntimeConfig (models from packages/client_config)
 │   ├── bootstrap/                   # app bootstrap data sources + repository (api/app_bootstrap.md)
-│   ├── network/                     # Dio clients, interceptors, ApiResponseParser, ApiException, executor
-│   ├── auth_session/                # token store, refresh coordinator, session state
+│   ├── network/                     # ApiConfig, API Dio, interceptors, ApiClient, ApiResponseParser, DataSourceException types, RequestContext, device ID
+│   ├── auth_session/                # AuthTokens, token store, SessionController/SessionReader, SessionRefreshCoordinator, AuthenticatedExecutor
 │   ├── files/                       # upload service (api/files.md)
 │   ├── push/                        # push abstraction (provider pending Q-10; mock implementation)
-│   ├── errors/                      # AppFailure hierarchy, Result type, error mapping
+│   ├── errors/                      # Result, AppFailure hierarchy, ErrorMapper, RepositoryGuard, GlobalFailureHandler
 │   ├── models/                      # shared models: MediaAsset, ScopeRef, PageResult, PageInfo
 │   ├── scope/                       # AppScope, EventScope
 │   ├── blocking/                    # BlockingState, BlockingCubit: app disabled, update required, maintenance (§11.1)
 │   ├── entitlements/                # config features ∩ server modules
-│   ├── storage/                     # secure storage, local cache
+│   ├── storage/                     # SecureKeyValueStore (only importer of flutter_secure_storage); local cache later
+│   ├── time/                        # Clock (SystemClock; tests use a fake clock)
 │   ├── l10n/  logging/
 ├── mock/                            # mock backend engine (section 6)
 │   ├── mock_backend.dart            # in-memory store, clock, latency, scenarios, mock auth
@@ -139,7 +140,11 @@ abstract interface class SessionsDataSource {
 
 Rules:
 
-- Both implementations return the same model types and throw the **same exception type**, `ApiException { int status; String code; String? detail; Map<String, List<FieldError>> fieldErrors; Duration? retryAfter; }`, or `NetworkException`.
+- Both implementations return the same model types and throw the **same exception types**: the sealed `DataSourceException` family in `core/network/data_source_exception.dart` (implemented in Phase 1 step 5):
+  - `ApiException { int status; String? code; String? detail; String? requestId; Map<String, List<FieldError>> fieldErrors; Duration? retryAfter; }`: an error response. `code` is null when the body has no problem details (for example an HTML error page);
+  - `NetworkException(kind)`: no usable response. `NetworkErrorKind`: `connection`, `connectionTimeout`, `sendTimeout`, `receiveTimeout` (retryable), `badCertificate`, `other` (not retryable);
+  - `UnexpectedResponseException`: a response that does not match the contract (for example a `2xx` body that is not JSON or lacks the `data` envelope).
+- Cancellation by the caller is `RequestCancelledException` (`core/network/api_client.dart`). It is deliberately not a `DataSourceException`, so it is never mapped to a failure.
 - The mock implementation reproduces documented status codes, error codes, validation, pagination, filtering and sorting.
 - The repository implementation depends only on the `SessionsDataSource` interface. It does **not** decide which implementation it gets; DI decides (section 7).
 
@@ -157,18 +162,20 @@ flowchart LR
 
 Screens and Cubits never import data sources, Dio or `lib/mock`. The import-boundary check enforces this (rule `presentation-no-data-access`, ADR-046).
 
+Features use the session only through `SessionReader` and `SessionState` (read-only state) and `AuthenticatedExecutor`. `AuthTokens`, `SessionController`, the token stores, refresh and the access-token source stay inside `core/auth_session` (rule `features-no-session-internals`, Phase 1 step 5).
+
 ## 5. Layer responsibilities
 
 | Layer | Responsibilities | Must not |
 |-------|------------------|----------|
-| Remote data source | Build requests (paths, query, body), call Dio, parse envelope with `ApiResponseParser`, throw `ApiException` | Hold state, contain business rules, catch and hide errors |
+| Remote data source | Build requests (paths, query, body), call `ApiClient` (the only code that uses Dio), parse envelope with `ApiResponseParser`; failures surface as `DataSourceException` (§4.2) | Hold state, contain business rules, catch and hide errors |
 | Mock data source | Simulate the API: read/write mock store, apply filters/sort/pagination, validate input, apply scenario errors and latency, parse fixtures through the same `fromJson` | Use the network, return types other than the contract models |
-| Repository | Call data source, map exceptions to `AppFailure`, return `Result<T>`, apply scope (event ID), local caching | Know which data source is active, touch widgets |
+| Repository | Call the data source through `AuthenticatedExecutor` (calls that use the session) or `RepositoryGuard`, which map `DataSourceException` to `AppFailure` and return `Result<T>`; apply scope (event ID), local caching | Know which data source is active, touch widgets |
 | Cubit/BLoC | Screen and flow state, orchestration, optimistic updates, validation feedback | Call Dio or data sources, read config files, check `clientId` or data source mode |
 | Screen/widget | Render state, dispatch intents, use design-system components | Call repositories, make authorization decisions beyond showing/hiding by capabilities |
 | Workflow | Compose screens and Cubits into an approved flow variant | Bypass repositories |
 
-`Result<T>` is a small sealed type in `core/errors` (`Success<T>`, `Failure<AppFailure>`); no functional-programming dependency.
+`Result<T>` is a small sealed type in `core/errors` (`Success<T>` holding the value, `Failure<T>` holding an `AppFailure`); no functional-programming dependency. Only `DataSourceException` becomes a `Failure`: cancellation (`RequestCancelledException`) and programming errors (for example `StateError`, `ArgumentError`) propagate unchanged (Phase 1 step 5).
 
 **Cubit vs BLoC:** Cubit by default; BLoC where event ordering matters (search with debounce, authentication session state).
 
@@ -270,7 +277,7 @@ overrideIfMock<SessionsDataSource>('sessions', () => SessionsMockDataSource(mock
 
 Repositories receive the interface. Screens and Cubits never see which implementation is active.
 
-In an all-mock configuration, no Dio client for the API is registered. Any accidental remote call fails immediately instead of reaching a network.
+In an all-mock configuration, no Dio client for the API is registered. Any accidental remote call fails immediately instead of reaching a network. Implemented in Phase 1 step 5: the network and session services are registered only when at least one module uses the API (§9), so an all-mock configuration also has no secure store, token store or session services and never touches secure storage. The memory-only mock token store comes with the mock engine in step 6.
 
 ### 7.4 Mixed mock/API configurations (Accepted, ADR-042)
 
@@ -326,26 +333,79 @@ Mock-variant builds are distinguished in several independent ways ([build_genera
 - **Artifacts:** a `variant: demo` field in build metadata, `-demo` in artifact names, and a separate output folder.
 - **Release flow:** the CLI never treats a demo artifact as a production release candidate.
 
-## 8. Networking core (`core/network`, `core/auth_session`)
+## 8. Networking core (`core/network`, `core/auth_session`, `core/errors`)
+
+**Implemented in Phase 1 step 5** (checkpoints 1–6, not yet committed). The behavior follows [api_contract.md](api_contract.md) and [api/authentication.md](api/authentication.md), which are unchanged.
 
 | Responsibility | Component |
 |----------------|-----------|
-| API endpoint configuration | `ApiConfig` from runtime config (`baseUrl` + `/v1`, timeouts) |
-| Dio client | One authenticated `Dio` for the API; one plain `Dio` for signed upload URLs |
-| Headers | Interceptor adds `X-Client-App`, `X-App-Version`, `X-Device-Id`, `X-Platform`, `Accept-Language`, `X-Request-Id`, `Authorization` |
-| Token handling | `TokenStore` (secure storage + memory), `RefreshCoordinator` (single in-flight refresh; others wait) |
-| Refresh and retry | `AuthenticatedExecutor` wraps calls in **both** remote and mock data sources: on `401 unauthenticated` it refreshes once and retries; on `refresh_token_invalid` it ends the session. Mock and api modes therefore exercise the same session-expiry path |
-| Response parsing | `ApiResponseParser.single / page`, problem-details parsing into `ApiException` |
-| Error mapping | `ErrorMapper` (`ApiException`/`NetworkException` → `AppFailure`, per [api_contract.md §7.1](api_contract.md#71-common-error-codes)); global handling of `426`, `client_app_disabled`, `maintenance` |
-| Secure storage | `flutter_secure_storage` (Proposed, ADR-026; added in Phase 1 step 5) |
-| Retries | GETs only, with backoff; POSTs only with idempotency keys |
-| ETag | Remote data sources send `If-None-Match` and return cached data on `304` |
+| API endpoint configuration | `ApiConfig` from `runtime.api.baseUrl`: absolute `https` with a host; no whitespace, credentials, query, fragment or empty path segment (a violation is a `StateError`, which startup turns into a startup failure). Trailing `/` removed and `/v1` appended exactly once; an existing base path and the port are kept. Fixed timeouts: connect 10 s, send 30 s, receive 30 s |
+| Dio client | `createApiDio`: one `Dio` for the API, used only by `ApiClient`. Responses are read as bytes; only `2xx` is success; redirects are not followed |
+| Interceptors (in order) | `ApiOriginGuardInterceptor` (refuses any final URL outside `{apiBaseUrl}/v1` with a `StateError` that never contains the URL) → `RequestHeadersInterceptor` → `AccessTokenInterceptor` → `ApiLoggingInterceptor` (only when a log sink is given) |
+| Headers | `RequestContext`: `X-Client-App`, `X-App-Version` (installed version through `package_info_plus`), `X-Device-Id`, `X-Platform`, `Accept-Language` (device locale) and a new ULID `X-Request-Id` for every request. `Authorization: Bearer …` comes from `AccessTokenSource` when each request is sent, so a retry carries the current token; a request sent with `attachAccessToken: false` (the token refresh) has none |
+| Device ID | `SecureDeviceIdProvider`: a random UUID v4 from `Random.secure()`, kept in secure storage under `wl.device.id` and loaded once per process. A read failure gives an in-memory ID for this process and writes nothing; if writing a new ID fails, it is still used for this process; an invalid stored value is replaced |
+| Request client | `ApiClient` (`get`, `post`, `put`, `patch`, `delete`) returns the decoded JSON, or null for `204`. The path is validated before anything is sent: it must start with `/` and may not contain `//`, a trailing `/`, a query, fragment, backslash, whitespace or control character, a `.` or `..` segment (also percent-encoded), an encoded `/` or `\`, or broken percent-encoding. An unsafe path is an `ArgumentError` whose message never repeats the path |
+| Error conversion | In `ApiClient`: non-`2xx` → `ApiException` (problem details, or only the status with a null code); a `2xx` body that is not JSON → `UnexpectedResponseException`; no usable response → `NetworkException(kind)`; cancellation through `ApiCancelToken` → `RequestCancelledException`. An error thrown by an interceptor or provider is rethrown unchanged. Dio reports that this setup makes impossible (transform timeout, unknown error without a cause, bad response without a response) become a `StateError`, never a retryable failure |
+| Response parsing | `ApiResponseParser.decodeJson`, `.single` and `.page` (envelope `{data}`; `page` returns `PageResult`), `ProblemDetails`. A body that does not match → `UnexpectedResponseException` |
+| Logging | `ApiLoggingInterceptor`: one line per request, `METHOD → outcome (ms) [requestId]`. Never the URL or path, headers, bodies or error messages. Enabled only in debug builds and the mock variant (`apiLoggingAllowed`) |
+| Error mapping | `ErrorMapper` (stateless; `DataSourceException` → `AppFailure`, [api_contract.md §7.1](api_contract.md#71-common-error-codes)). A recognized code decides first, whatever the status: for example `maintenance` → `ServiceUnavailableFailure`, `client_app_unknown` → `AppConfigurationFailure`, `unauthenticated`, `auth_token_client_mismatch` and `refresh_token_invalid` → `SessionExpiredFailure`, `reauthentication_required` → `ReauthenticationRequiredFailure`, `client_app_disabled` → `AppDisabledFailure`, `app_version_unsupported` → `UpdateRequiredFailure`. Otherwise the status: `404`, `409`, `422`, `429`, `503`, other `5xx`; anything else → `UnexpectedFailure`. `NetworkException` → `NetworkFailure` (retryable as its kind); `UnexpectedResponseException` → `UnexpectedResponseFailure`. Every failure keeps code, status, detail and request ID |
+| Global handling | `GlobalFailureHandler`, by code only, before mapping: `app_version_unsupported` → blocking state "update required", `client_app_disabled` → "app disabled", both without a store URL or message. `maintenance`, other `503`s and `client_app_unknown` do not block (§11.1) |
+| Repository boundary | `RepositoryGuard.run`: a value → `Success`; a `DataSourceException` → global handling, then `ErrorMapper` → `Failure`. Nothing else is caught |
+| Token storage | `TokenStore`, implemented by `SecureTokenStore` on `SecureKeyValueStore` (`FlutterSecureKeyValueStore`; Android `resetOnError` off, so undecryptable data is reported instead of erased). The session is one JSON entry under `wl.api.session`: `format`, the binding (environment and `{apiBaseUrl}/v1`), account ID and `AuthTokens` |
+| Session state | `SessionController`, which implements the read-only `SessionReader`: `SessionUnknown` → `SessionActive(accountId, generation)` or `SessionSignedOut(none \| expired \| storageUnavailable)`. Every activation and token rotation starts a new generation; store operations run one at a time |
+| Refresh | `SessionRefreshCoordinator` with `RemoteTokenRefresher` (`POST /auth/token/refresh`, [api/authentication.md §5.7](api/authentication.md)) |
+| Request execution | `AuthenticatedExecutor` (below) |
+| Secure storage dependency | `flutter_secure_storage` 11.2.0, added in step 5 under the approved step 5 instruction. ADR-026 is still **Proposed** |
+
+**Stored sessions: storage layer and session layer.**
+
+- *Storage layer* (`SecureTokenStore`) reports what it finds and never deletes on its own:
+  - no entry → `NoStoredSession`;
+  - an entry that is not in the expected format → `StoredSessionUnusable(malformed)`;
+  - a session saved for another environment or API base URL → `StoredSessionUnusable(bindingMismatch)`;
+  - a storage read failure → `TokenStorageUnavailable`; the stored data is left in place;
+  - a failed write or clear throws `TokenStoreException`; it is never reported as success.
+- *Session layer* (`SessionController`) decides when a stored session is cleared:
+  - **restore** (once at startup, one read, no network request): a usable session → `SessionActive`; nothing stored → `SessionSignedOut(none)`; a malformed session or a binding mismatch → the stored session is **cleared**, then `SessionSignedOut(none)`; a storage read failure → `SessionSignedOut(storageUnavailable)`, and the stored data is kept;
+  - **expiry**: the tokens are dropped from memory, the state becomes `SessionSignedOut(expired)` and the stored session is **cleared**. This happens when a refresh answers `refresh_token_invalid` or `auth_token_client_mismatch`, when the refresh token has already expired by the device clock, and when a request is rejected again after a refresh (below);
+  - a failed clear or write is reported to the caller (`TokenStoreUpdate`); the in-memory state has already changed and stays changed.
+
+**Refresh** (`SessionRefreshCoordinator`):
+
+- Single flight per session generation: concurrent callers with the same generation share one request, and the tokens and generation change once. A caller whose generation is already outdated gets `RefreshAlreadyDone` without a request.
+- A refresh token that has expired by the device clock ends the session without a request.
+- `refresh_token_invalid` or `auth_token_client_mismatch` ends the session (stored session cleared, `SessionSignedOut(expired)`).
+- A `401 unauthenticated` from the refresh endpoint is not a response the contract specifies: it is reported as an unexpected response (`UnexpectedResponseFailure`), and the session and stored tokens are kept.
+- Any other failure (network, server, other codes, malformed response) is returned as that failure; the session is kept.
+- New tokens are saved under a new generation. If the session was replaced or ended while the refresh ran, they are discarded.
+
+**Request execution** (`AuthenticatedExecutor.run`; data source → executor → `GlobalFailureHandler` → `ErrorMapper`):
+
+1. **Early refresh:** with an active session whose access token expires within 60 seconds (inclusive), the tokens are refreshed first. If that refresh fails for a reason that does not end the session while the access token has not yet expired, the call still goes ahead.
+2. **`401 unauthenticated`:** not signed in → `SignInRequiredFailure`, no refresh; the session generation changed since the call was sent → one retry without refreshing; otherwise one refresh (shared with concurrent callers), then **one** retry.
+3. Rejected again with `401 unauthenticated` after the tokens were replaced → the session ends (`SessionExpiredFailure`). There is never a second refresh or retry.
+4. Every other `DataSourceException` (including `401 reauthentication_required`) goes to `RepositoryGuard` without a refresh. Cancellation and programming errors propagate.
+
+The design (unchanged) has mock data sources run through the same executor, so both modes exercise the same session-expiry path (ADR-037). That becomes testable with the mock token store and the mock engine in step 6.
+
+**Retries.** There are no automatic retries: apart from the single retry after a token refresh, no request is repeated. `AppFailure.isRetryable` only tells callers whether trying again may help (`ServerFailure`, `ServiceUnavailableFailure`, `RateLimitedFailure`, and `NetworkFailure` for connection and timeout kinds). Automatic retries with backoff (GETs only; POSTs only with idempotency keys) are **deferred**, not decided against.
+
+**Deferred** (not implemented in step 5; no decision is taken here):
+
+- the plain `Dio` for signed upload URLs (files service, Phase 6);
+- automatic retries with backoff and `Idempotency-Key` handling (feature phases);
+- ETag: sending `If-None-Match` and returning cached data on `304` (feature phases, for example sessions in Phase 5);
+- the mock token store and refresher, the mock engine and mock registrations (step 6);
+- the bootstrap call and blocking driven by bootstrap, including maintenance (step 6);
+- the public API through which Phase 3 sign-in starts a session (§13; unresolved);
+- clearing Keychain tokens left by a previous installation (ADR-026; unresolved);
+- certificate pinning (Q-17).
 
 The mock data sources do not need a network connection or Dio.
 
 ## 9. Application initialization
 
-Target sequence of the complete app (Phase 1 step 4 implements part of it; see below):
+Target sequence of the complete app (Phase 1 steps 4 and 5 implement part of it; see below):
 
 ```mermaid
 sequenceDiagram
@@ -380,10 +440,19 @@ Bootstrap is cached so the app can start offline with the last known entitlement
 4. Parse and validate the text with `parseRuntimeConfig` (`packages/client_config`), including duplicate keys.
 5. Check that the configuration agrees with the compiled variant in both directions (§7.2).
 6. On any failure in steps 2–5: show the configuration error app, which needs no service locator or router, and stop. Nothing is registered and no data call is made.
-7. On success: create a new service locator and register the foundation services: `RuntimeConfig`, `DataSourcePolicy`, `AppScope` and `BlockingCubit`. The mock entrypoint then calls its mock-registration seam, which stays empty until step 6.
+7. On success: create a new service locator and register the foundation services: `RuntimeConfig`, `DataSourcePolicy`, `AppScope` and `BlockingCubit`. After the step 5 services below, the mock entrypoint calls its mock-registration seam, which stays empty until step 6.
 8. Build the app widget, which builds the router once (§11), with the persistent "DEMO" indicator in the mock variant (§7.6).
 
-Not implemented yet: the network core and token restore (step 5), `MockBackend`, mock registrations and the bootstrap repository with its blocking results (step 6), the generated feature and workflow registrant, fonts and the theme built from branding tokens (Phase 2 and the feature phases). The app uses a neutral Material theme until then.
+**Added in Phase 1 step 5** (not yet committed), after the foundation services:
+
+1. Register error handling in every configuration: `GlobalFailureHandler` (on `BlockingCubit`) and `RepositoryGuard`.
+2. If any module uses the API (`DataSourcePolicy.usesAnyApi`), register the network and session services (`registerNetworkServices`): `ApiConfig` and the secure store immediately; `RequestContext`, `Dio` (closed when the locator is reset) and `ApiClient` on first use; and the session services (`SessionController` as `SessionReader`, `AccessTokenSource`, `SessionRefreshCoordinator`, `AuthenticatedExecutor`) with a `SecureTokenStore` and a `RemoteTokenRefresher`. Registering reads no storage and sends no request. An all-mock configuration registers none of them and never touches secure storage.
+3. If a `SessionController` is registered, restore the session (§8): one secure-storage read, no network request. A storage failure only signs out (`storageUnavailable`); startup continues.
+4. Log the restore outcome category (never a token, the account ID, a storage key or a storage error message), only where configuration error details are shown: the mock variant and non-release builds.
+
+A `StateError` while registering (possible only for a configuration that skipped validation) discards the locator and shows the configuration error app as an unexpected startup failure. Any other error, including during restore, is a programming error and propagates. Platform-backed services (secure storage factory, HTTP adapter, clock, app version) come from `PlatformServices` (`app/bootstrap/platform_services.dart`), which tests replace.
+
+Not implemented yet: `MockBackend`, the mock token store and refresher, mock registrations and the bootstrap repository with its blocking results (step 6), the generated feature and workflow registrant, fonts and the theme built from branding tokens (Phase 2 and the feature phases). The app uses a neutral Material theme until then.
 
 ## 10. Configuration, mode and theme
 
@@ -425,7 +494,7 @@ Shells: `StatefulShellRoute` from `navigation.items`; organization mode can nest
 
 ### 11.1 Blocking states (Phase 1 step 4)
 
-States in `core/blocking`: none, app disabled (optional message), update required (optional store URL) and maintenance (optional message). `BlockingCubit` holds the state and starts with none; nothing sets another state in step 4.
+States in `core/blocking`: none, app disabled (optional message), update required (optional store URL) and maintenance (optional message). `BlockingCubit` holds the state and starts with none; nothing sets another state in step 4. From step 5, `GlobalFailureHandler` sets "update required" or "app disabled" when an API error with `app_version_unsupported` or `client_app_disabled` passes through `RepositoryGuard` or `AuthenticatedExecutor` (§8), without a store URL or message. The mechanism is implemented and tested, but no current feature repository or startup data call invokes it, so these blocking states are not yet triggered by the running application. The first callers may be introduced by step 6 bootstrap work or later feature phases. Nothing sets maintenance yet.
 
 - **Precedence:** while a state other than none is active, every location (including deep links, typed URLs, event routes and unknown paths) redirects to `/blocked`, which is never redirected again. The router follows the cubit through a listenable gate (`refreshListenable`) and is not rebuilt.
 - **Restoring:** the gate remembers the latest location the user tried to reach while blocked, in memory only (never persisted, never in a URL). When the state returns to none, `/blocked` redirects there once (or to `/`), and that location passes through all other guards again.
@@ -436,8 +505,8 @@ Application behavior recorded at the step 4 review. The API contract documents (
 
 - **Store link:** opening the store URL and any fallback to a platform store search are deferred. They need a URL-launch capability (a new dependency and native configuration) that is not part of Phase 1. The app never constructs a store URL; the update screen stays informational.
 - **Maintenance retry:** retrying means repeating the bootstrap request, so it needs the bootstrap repository (step 6) on the step 5 data layer. Until then the maintenance screen is informational.
-- **HTTP 503:** a `503` response alone never activates the global blocking state; it is an ordinary, retryable failure. A response with the designated `maintenance` error code may activate the maintenance state. Step 5 defines where and how API errors are mapped (§8).
-- **`client_app_unknown`:** not one of the blocking states above and not handled by the configuration error app. Its runtime handling (with a bootstrap `clientId` or `mode` mismatch) is a separate decision for steps 5 and 6.
+- **HTTP 503:** a `503` response alone never activates the global blocking state; it is an ordinary, retryable failure. A response with the designated `maintenance` error code may activate the maintenance state. Step 5 defines where and how API errors are mapped (§8). **Step 5:** `maintenance`, like any other `503`, is mapped to a retryable `ServiceUnavailableFailure` and does not activate the maintenance state; activation comes with the bootstrap in step 6.
+- **`client_app_unknown`:** not one of the blocking states above and not handled by the configuration error app. Its runtime handling (with a bootstrap `clientId` or `mode` mismatch) is a separate decision for steps 5 and 6. **Step 5:** it is mapped to `AppConfigurationFailure` only, with no global handling; the runtime handling remains open for step 6.
 - **Configuration error app:** used only for local startup failures: an unreadable or invalid bundled `runtime_config.json`, or a variant mismatch (§9). It runs before the service locator and the router exist.
 
 ## 12. How both modes reuse the same features
@@ -470,6 +539,7 @@ Frontend flows are specified in [authentication_and_identity.md](authentication_
 - `AuthSessionBloc` states: `unknown`, `unauthenticated`, `authenticated(account)`, `switching`, `reauthRequired`, `expired`.
 - Switching accounts and signing out reset all user-scoped Cubits, caches and the push token registration.
 - `reauthentication_required` errors open the re-authentication sheet and retry the original action after success.
+- **Core session (Phase 1 step 5):** the implemented state is `SessionState` in `core/auth_session` (`SessionUnknown`, `SessionActive(accountId, generation)`, `SessionSignedOut(none | expired | storageUnavailable)`), read through `SessionReader`. The `AuthSessionBloc` states above are Phase 3 presentation states built on it. Features cannot import `AuthTokens` or `SessionController` (rule `features-no-session-internals`), so starting a session after sign-in needs a narrow public session-activation API. Phase 3 designs it; it is not decided yet.
 
 ## 14. Authorization in the app
 
@@ -491,7 +561,7 @@ Only through the workflow registry ([extension_architecture.md](extension_archit
 
 ## 18. Dependencies
 
-Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses caret ranges; the committed `pubspec.lock` pins exact versions.
+Versions approved and added in Phase 1 step 2 (2026-12-15), with the step 5 additions marked. `pubspec.yaml` uses caret ranges; the committed `pubspec.lock` pins exact versions.
 
 | Purpose | Package | Range (locked) | Status |
 |---------|---------|----------------|--------|
@@ -505,8 +575,9 @@ Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses 
 | Architecture checks (dev) | `analyzer` | `^14.7.0` (14.7.0) | Added (step 2, ADR-046) |
 | `client_config` package (runtime) | `freezed_annotation`, `json_annotation` | same ranges as the app (shared lockfile) | Added (step 3A) |
 | `client_config` package (dev) | `build_runner`, `freezed`, `json_serializable`, `test`, `json_schema` | same generator ranges; `test` `^1.32.0` (1.32.0); `json_schema` `^5.2.2` (5.2.2; used only by tests to check the generated JSON Schema, Draft 2020-12) | Added (step 3A) |
-| HTTP test adapter | `http_mock_adapter` or a custom Dio `HttpClientAdapter` | — | Deferred to step 5 |
-| Secure storage | `flutter_secure_storage` | — | Proposed (ADR-026); step 5 |
+| HTTP test adapter (dev) | none: custom `FakeHttpAdapter`, a Dio `HttpClientAdapter` in `test/support/fake_http_adapter.dart` | — (`http_mock_adapter` not added) | Implemented (step 5) |
+| Secure storage | `flutter_secure_storage` | `^11.2.0` (11.2.0) | Added (step 5) under the approved step 5 instruction; ADR-026 remains Proposed |
+| Installed app version | `package_info_plus` | `^10.2.2` (10.2.2) | Added (step 5) for `X-App-Version` |
 | Localization | `flutter_localizations`, `intl` | — | Proposed |
 | Push | depends on Q-10 | — | Open |
 | Crash reporting | depends on Q-20 | — | Open |
@@ -516,4 +587,5 @@ Versions approved and added in Phase 1 step 2 (2026-12-15). `pubspec.yaml` uses 
 - `client_config` is pure Dart: no Flutter dependency, so the CLI can use it. `json_schema` is a development dependency only; the app and CLI validate with the Dart validator, never a JSON Schema engine.
 - Compatibility with Flutter 3.50.2 / Dart 3.14.2 was verified before adding. `package:flutter/material.dart` is deprecated in favor of `material_ui`; `go_router` 18 imports `material_ui` and `cupertino_ui`, and `flutter_bloc` uses only `flutter/widgets.dart`, so no package pulls in the deprecated library.
 - Freezed 4 no longer accepts `final` inside constructor parameters (a Dart 3.13 language change).
+- `flutter_secure_storage` is imported only by `lib/core/storage/secure_key_value_store.dart` (rule `secure-storage-confined`); the rest of the app uses `SecureKeyValueStore`. Both step 5 plugins bring transitive platform packages into `pubspec.lock`.
 - The mock layer requires no additional dependencies. The import-boundary checker (ADR-046) uses the analyzer parser; generated code is committed and checked (ADR-047).

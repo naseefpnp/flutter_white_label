@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified; Phase 1 step 2: ADR-041 accepted, ADR-046 and ADR-047 added; Phase 1 step 3 review: ADR-010, ADR-028, ADR-033, ADR-039 and ADR-042 accepted)** · Owner topic: decision status
+Status: **Draft for review (revised 2026-12-15: Flutter-only scope; second revision 2026-12-15: Q-01, Q-04, Q-45 decided, `sessions` key confirmed, production isolation and contract lifecycle clarified; Phase 1 step 2: ADR-041 accepted, ADR-046 and ADR-047 added; Phase 1 step 3 review: ADR-010, ADR-028, ADR-033, ADR-039 and ADR-042 accepted; Phase 1 step 5: implementation notes added to ADR-026 and ADR-046, no status changes)** · Owner topic: decision status
 
 Statuses:
 
@@ -109,6 +109,7 @@ Statuses:
 - **Reuse:** the checker's API takes a project root and a rule list and returns violations. It moves into a workspace package unchanged (ADR-010, accepted) when the build CLI is implemented, and the CLI (`wl validate`) calls the same API.
 - **Alternatives:** an analyzer-plugin lint or `custom_lint` rules. Either may be added later for in-editor feedback, but neither replaces this check as the authority.
 - **Trade-offs and limits:** violations appear in test runs, not as editor warnings. The analysis is syntactic, so all conditional-import branches count as reachable (conservative). `no-client-id-checks` matches the `clientId` identifier only; branching on the client application through other expressions is a code-review concern. Until CI exists, enforcement depends on running `flutter test` before each commit.
+- **Implementation status (Phase 1 step 5):** the decision is unchanged. An `ImportRule` may now list `allowed` targets that are exempt from its `forbidden` patterns. Four rules were added: `secure-storage-confined` (only `lib/core/storage/**` imports `flutter_secure_storage`), `mock-no-real-credentials` (the mock side imports no Dio, secure storage, `core/network` apart from `data_source_exception.dart`, `core/storage`, secure token store or remote token refresher), `mock-datasource-no-credentials` (mock data sources use only `session_reader.dart` and `session_state.dart` from `core/auth_session`) and `features-no-session-internals` (features use only `session_reader.dart`, `session_state.dart` and `authenticated_executor.dart` from `core/auth_session`). The checker's self-tests cover the exemptions.
 
 **ADR-047 Generated code is committed and checked (Accepted 2026-12-15).**
 
@@ -173,6 +174,8 @@ Statuses:
 ### ADR-026 Secure token storage
 
 `flutter_secure_storage`. Clear stale Keychain tokens on first launch after reinstall.
+
+*Implementation status (Phase 1 step 5; the status stays **Proposed**):* `flutter_secure_storage` `^11.2.0` (locked 11.2.0) was added under the approved Phase 1 step 5 instruction. It is imported only by `lib/core/storage/secure_key_value_store.dart` (import-boundary rule `secure-storage-confined`); the rest of the app uses the `SecureKeyValueStore` interface. Android `resetOnError` is turned off, so data that can no longer be decrypted is reported as a storage failure instead of erasing all stored values. The session (tokens, account ID, binding to environment and API base URL) and the device ID are stored there ([mobile_architecture.md §8](mobile_architecture.md#8-networking-core-corenetwork-coreauth_session-coreerrors)). Clearing stale Keychain tokens after a reinstall is **not implemented**; it remains deferred and unresolved.
 
 ### ADR-029 Workflow registry
 

@@ -37,7 +37,7 @@ Repository implementation + real mock data source: verifies end-to-end data laye
 
 ### 2.4 Repository / remote data source tests — mocked HTTP
 
-- Remote data source with Dio using a mock HTTP adapter (`http_mock_adapter` or a custom `HttpClientAdapter`).
+- Remote data source with Dio using a fake HTTP adapter. Selected in Phase 1 step 5: the custom `FakeHttpAdapter` (`test/support/fake_http_adapter.dart`, a Dio `HttpClientAdapter`; see 2.5). `http_mock_adapter` is not a dependency.
 - Verifies: method, path, query parameters, headers (`X-Client-App`, `X-App-Version`, `Authorization`, `Idempotency-Key`), request body JSON matching the contract.
 - Responses: documented success examples, every documented error code, `304` handling, malformed body → `UnexpectedResponseFailure`, timeouts → `NetworkFailure`.
 - **Parity tests:** see 2.4.1.
@@ -79,9 +79,25 @@ Parity tests are therefore a guarantee about **this repository's consistency** (
 
 ### 2.5 Core networking and session tests
 
-- Header interceptor, error mapper, envelope parser.
-- `RefreshCoordinator`: single in-flight refresh under concurrent `401`s; retry once; `refresh_token_invalid` ends the session.
-- `AuthenticatedExecutor` behaves the same over mock and remote sources.
+Implemented in Phase 1 step 5 (`test/core/{errors,models,network,storage,auth_session}/`, `test/app/di/`, `test/app/bootstrap/startup_session_test.dart`):
+
+- **Errors:** `Result`; `AppFailure` metadata and retryability; `ErrorMapper` (code before status, the common codes, status fallbacks, network kinds); `GlobalFailureHandler` (blocks only on `app_version_unsupported` and `client_app_disabled`, by code).
+- **Networking:** `ApiConfig` (https only, `/v1` joined once, base path and port kept); request headers and request IDs; the origin guard; the access token and its skip flag; path-free logging; `ApiClient` (path validation, error conversion, cancellation, impossible Dio reports as `StateError`, no automatic retries); `ApiResponseParser` and `ProblemDetails`, including checked-mode generated models; `PageResult`.
+- **Storage:** `FlutterSecureKeyValueStore` against the plugin's method channel (operations, platform failures, Android `resetOnError` off); `SecureTokenStore` (stored format, binding mismatch, malformed entries kept, read failures, failed writes and clears); `SecureDeviceIdProvider` (loaded once per process, read and write failures); `AuthTokens` JSON and validation.
+- **Session:** `SessionController` restore outcomes (an unusable session is cleared, data is kept when storage cannot be read), generations and serialized store operations. `SessionRefreshCoordinator`: single in-flight refresh under concurrent callers; outdated generations send nothing; `refresh_token_invalid` and `auth_token_client_mismatch` end the session; other failures keep it, including a refresh `401 unauthenticated`. `AuthenticatedExecutor`: the 60-second early-refresh window (inclusive), a locally expired refresh token, one refresh and one retry, concurrent requests sharing one refresh, a second `401` after the refresh ending the session, `SignInRequiredFailure` when signed out, codes that never refresh, cancellation and programming errors propagating.
+- **DI and startup:** `registerErrorHandlingServices`, `registerNetworkServices` (lazy creation, no storage read or request while registering) and the session services; startup with all-API, mixed and all-mock configurations, every restore outcome, registration failures, the restore log, and closing `Dio` when the locator is reset.
+- Not yet covered: `AuthenticatedExecutor` behaving the same over mock and remote sources. It needs the mock token store and the mock engine (step 6).
+
+Test helpers in `test/support/` (step 5):
+
+| Helper | File | Purpose |
+|--------|------|---------|
+| `FakeHttpAdapter`, `RecordedRequest` | `fake_http_adapter.dart` | Responses queued in order (`enqueueJson`, `enqueueProblem`, `enqueueText`, `enqueueBytes`, `enqueueError`, `enqueueDioError`, `enqueueHang`); every request recorded with its final headers and body; a request with nothing queued fails the test |
+| `FakeAppVersion`, `FakeDeviceId`, `FakeLocale`, `FakeAccessTokens`, `sequentialRequestIds`, `testRequestContext`, `testApiDio`, `testApiClient` | `network_support.dart` | A deterministic request context, and `Dio`/`ApiClient` over the fake adapter |
+| `MemoryKeyValueStore` | `memory_key_value_store.dart` | In-memory `SecureKeyValueStore` with failure injection (`failReads`, `failWrites`, `failDeletes`), operation counts and an operation log; failures are thrown as the real store throws them |
+| `FakeClock`, `testTokens`, `testSession`, `FakeTokenStore`, `FakeTokenRefresher` | `session_support.dart` | A fixed clock; token and session fixtures; a token store with a scripted read result and write or clear failures; a refresher with scripted or pending answers |
+| `testPlatformServices` | `platform_support.dart` | `PlatformServices` with in-memory secure storage, a fake HTTP adapter, the fake clock and a fixed app version; no platform plugin is used |
+| `CheckedJsonFixture` | `checked_json_fixture.dart` (+ committed `.g.dart`) | A test-only model generated with the root `build.yaml` options, to test checked-mode decoding and the response parser; not a contract model |
 - `DataSourcePolicy`: default mode, overrides, production rejects overrides; the production-variant startup assertion rejects any configuration in which a module resolves to `mock`, and any bundled file that fails validation (ADR-041).
 
 ### 2.6 Cubit/BLoC tests
@@ -156,7 +172,7 @@ Backend tests (API feature tests, tenant isolation suites, authorization tests) 
 | Gate | From | Requirement |
 |------|------|-------------|
 | Static analysis | Phase 1 step 2 | `flutter analyze` with zero issues: `flutter_lints` plus the explicit stricter rule set and strict analyzer modes in `analysis_options.yaml`; generated files excluded |
-| Import boundaries | Phase 1 step 2 | `test/architecture/` passes (ADR-046): `lib/main.dart` closure free of mock code; mock-side files imported only from the mock side; no Dio, data sources or mocks in presentation; no `clientId` outside `core/config` and `core/logging`; unresolved URIs and syntax errors fail. The checker's self-tests cover transitive imports, exports, conditional imports, parts and fail-safe cases |
+| Import boundaries | Phase 1 step 2 | `test/architecture/` passes (ADR-046): `lib/main.dart` closure free of mock code; mock-side files imported only from the mock side; no Dio, data sources or mocks in presentation; no `clientId` outside `core/config` and `core/logging`; from Phase 1 step 5, `flutter_secure_storage` only in `core/storage` (`secure-storage-confined`), no real credentials, secure storage or network on the mock side apart from `data_source_exception.dart` (`mock-no-real-credentials`), mock data sources see the session only through `SessionReader`/`SessionState` (`mock-datasource-no-credentials`), and features use only `SessionReader`, `SessionState` and `AuthenticatedExecutor` from `core/auth_session` (`features-no-session-internals`); unresolved URIs and syntax errors fail. The checker's self-tests cover transitive imports, exports, conditional imports, parts and fail-safe cases, plus the `allowed` exemptions (step 5), including an explicit rejection of `auth_tokens.dart` from a feature |
 | Generated code | From the first generated file | `dart run tool/check_generated.dart --require-committed` reports no missing, stale, orphaned or uncommitted generated files in the root package and every pub workspace member (ADR-047). The check never modifies the working tree |
 | Workspace package tests | Phase 1 step 3A | `dart test` passes in every workspace member (`packages/client_config`); `dart analyze` clean there |
 | Formatting | Phase 1 | `dart format` clean |

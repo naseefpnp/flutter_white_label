@@ -70,6 +70,12 @@ stateDiagram-v2
 | `403 account_inactive` | Sign out; show account status message |
 | First launch after reinstall | Clear any tokens left in iOS Keychain from a previous install |
 
+**Implementation status (Phase 1 step 5, session core only).**
+
+- *Implemented:* restoring the stored session at startup (one secure-storage read, no network request); refreshing 60 seconds or less before `accessTokenExpiresAt`; on `401 unauthenticated`, one shared refresh and one retry; ending the session (tokens cleared, signed out as expired) on `refresh_token_invalid` or `auth_token_client_mismatch`, on a refresh token already expired by the device clock, or when a request is rejected again after a refresh. An unspecified `401 unauthenticated` from the refresh endpoint keeps the session and is reported as an unexpected response. Details: [mobile_architecture.md §8](mobile_architecture.md#8-networking-core-corenetwork-coreauth_session-coreerrors).
+- *Phase 3:* the expiry message, returning to the current route after sign-in, signing out on `403 account_inactive` (step 5 only maps it to `AccountInactiveFailure`), and clearing user-scoped state.
+- *Not implemented, unresolved:* clearing Keychain tokens after a reinstall (ADR-026).
+
 ### 3.5 Logout
 
 `POST /auth/logout` (best effort) → clear tokens, user caches, capabilities, push token registration, then navigate to the public home or sign-in. Network failure does not block local logout.
@@ -128,6 +134,8 @@ Deep link `/invite/:token` → preview (`GET /invitations/{token}`) → sign in 
 | Refresh token | Secure storage only (Keychain / Keystore-backed) |
 | Device ID | Generated on first launch; secure storage |
 | Account summary | Memory + non-sensitive cache for fast start |
+
+Phase 1 step 5 stores the access and refresh tokens together with the account ID as one secure-storage entry, bound to the environment and API base URL; a session saved for another binding is cleared at startup instead of being used. The device ID is a random UUID kept in secure storage. The account summary cache is not implemented yet.
 
 Tokens are never logged, never put in URLs and never included in crash reports. Mock tokens (`mock-…`) are never sent to a real API.
 
