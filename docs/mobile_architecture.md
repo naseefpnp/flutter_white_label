@@ -59,6 +59,7 @@ lib/
 │   ├── errors/                      # AppFailure hierarchy, Result type, error mapping
 │   ├── models/                      # shared models: MediaAsset, ScopeRef, PageResult, PageInfo
 │   ├── scope/                       # AppScope, EventScope
+│   ├── blocking/                    # BlockingState, BlockingCubit: app disabled, update required, maintenance (§11.1)
 │   ├── entitlements/                # config features ∩ server modules
 │   ├── storage/                     # secure storage, local cache
 │   ├── l10n/  logging/
@@ -237,8 +238,10 @@ Guarantee chain for production builds:
 | 1 | Feature modules register **only remote** data sources. Mock registrations live in `lib/mock/registrations/` and replace remote registrations in the mock entrypoint only | Structure |
 | 2 | Import rule: only the mock side (`lib/mock/**`, `lib/main_mock.dart` and `*_mock_datasource.dart` files) may import mock-side files; `test/**` is unrestricted. Enforced by the import-boundary check (ADR-046) from Phase 1 step 2 | Static check |
 | 3 | Import-graph verification: the import-boundary checker (ADR-046; in the test suite from Phase 1 step 2, reused by `wl validate` from step 7) computes the transitive closure of `lib/main.dart` over imports, exports, all conditional-import URIs and part files, and fails if any forbidden path is reachable or any URI cannot be resolved | Static check (authoritative) |
-| 4 | Production entrypoint startup assertion: if any module of the bundled runtime config resolves to `mock`, or the bundled file fails validation (which includes the `production` environment rule: `dataSource: api` and no overrides), the app stops with a configuration error and makes no data calls | Runtime check |
+| 4 | Production entrypoint startup assertion (implemented in Phase 1 step 4): if any module of the bundled runtime config resolves to `mock`, or the bundled file fails validation (which includes the `production` environment rule: `dataSource: api` and no overrides), the app stops with a configuration error before registering any service and makes no data calls | Runtime check |
 | 5 | Post-build sentinel scan: `MockBackend` uses a unique marker string at runtime. After a production-variant build, the CLI searches the compiled app library (`libapp.so` per ABI on Android, `App.framework` on iOS) for that marker and fails the build if it is found | Backstop (finding the marker proves inclusion; not finding it is strong evidence but not proof on its own) |
+
+**Symmetric variant check.** The startup assertion runs in both entrypoints (Phase 1 step 4): the mock entrypoint likewise rejects a bundled configuration in which every module resolves to `api`, because such a file belongs to a production-variant build ([configuration_specification.md §5.3](configuration_specification.md#53-deferred-to-later-steps)). In both cases the configuration error app is shown before any service is registered.
 
 What this keeps out of production builds: mock data sources, the mock store and fixtures, seeded accounts and their OTP rules, mock token issuance, scenarios, and the mock control panel. The control panel's `/_mock` route is registered by the mock registrations, so the production router has no such route.
 
@@ -342,6 +345,8 @@ The mock data sources do not need a network connection or Dio.
 
 ## 9. Application initialization
 
+Target sequence of the complete app (Phase 1 step 4 implements part of it; see below):
+
 ```mermaid
 sequenceDiagram
   participant M as main()
@@ -366,6 +371,19 @@ sequenceDiagram
 ```
 
 Bootstrap is cached so the app can start offline with the last known entitlements (Q-19).
+
+**Implemented in Phase 1 step 4.** Both entrypoints run the same sequence; only the compiled variant differs:
+
+1. Initialize the Flutter binding.
+2. Load `assets/generated/runtime_config.json` from the asset bundle as raw bytes.
+3. Decode them as UTF-8, keeping a leading byte-order mark so that `parseRuntimeConfig` rejects it ([configuration_specification.md §1.2](configuration_specification.md#12-validation-model-phase-1-step-3)).
+4. Parse and validate the text with `parseRuntimeConfig` (`packages/client_config`), including duplicate keys.
+5. Check that the configuration agrees with the compiled variant in both directions (§7.2).
+6. On any failure in steps 2–5: show the configuration error app, which needs no service locator or router, and stop. Nothing is registered and no data call is made.
+7. On success: create a new service locator and register the foundation services: `RuntimeConfig`, `DataSourcePolicy`, `AppScope` and `BlockingCubit`. The mock entrypoint then calls its mock-registration seam, which stays empty until step 6.
+8. Build the app widget, which builds the router once (§11), with the persistent "DEMO" indicator in the mock variant (§7.6).
+
+Not implemented yet: the network core and token restore (step 5), `MockBackend`, mock registrations and the bootstrap repository with its blocking results (step 6), the generated feature and workflow registrant, fonts and the theme built from branding tokens (Phase 2 and the feature phases). The app uses a neutral Material theme until then.
 
 ## 10. Configuration, mode and theme
 
@@ -392,10 +410,35 @@ Each `FeatureModule` contributes routes, navigation destinations and DI registra
 | `/invite/:token` | Invitation preview |
 | `/w/:workflowId/...` | Approved custom workflows |
 | `/_mock` | Mock control panel (mock variant only; route not registered in the production variant) |
+| `/select-event/:destination` | Organization mode: "Select an event first" for an event destination opened without an event; offers the event directory when it is enabled (Phase 1 step 4) |
+| `/blocked` | Blocking screen: app disabled, update required or maintenance (§11.1). Reachable only while a blocking state is active (Phase 1 step 4) |
 
-Guards (UX only; the API enforces access): blocking states → authentication → feature enabled → mode (organization-only routes redirect to `/` in event mode). In event mode, `/events/:eventId` with an ID other than the fixed event redirects to `/`.
+Guards (UX only; the API enforces access): blocking states → authentication → feature enabled → mode (organization-only routes redirect to `/` in event mode). In event mode, `/events/:eventId` with an ID other than the fixed event redirects to `/`, and so does `/events/<fixed event>` without a destination, because the fixed event's home is `/`.
 
 Shells: `StatefulShellRoute` from `navigation.items`; organization mode can nest an event shell under `/events/:eventId` (`navigation.eventShell`).
+
+**Implemented in Phase 1 step 4** (all pages are placeholders):
+
+- The router is built once by the app widget from `RuntimeConfig` and `AppScope`. Routes exist for every fixed destination, so deep links are always guarded: a disabled feature shows "not available", a destination not allowed in the mode or an unknown path goes to `/`. Navigation items with unknown or `workflow:` destinations, disabled features or duplicates are left out of the shells.
+- Top-level redirect, in this order: the blocking gate (§11.1), then the authentication guard, a no-op until Phase 3. The feature, mode, event-ID and select-event checks follow as route-level redirects.
+- Organization mode: the event context under `/events/:eventId` uses a plain `ShellRoute` built from `navigation.eventShell`, beside the organization shell (not nested in it). A `StatefulShellRoute` is not used there: its branches would need a concrete event ID as their initial location, and would keep pages of a previously opened event. Its items for `home` (the event home) and event destinations open inside the event; app and account items open their organization-level page, which leaves the event. Event pages that are not items, and all event pages when no `eventShell` is configured, are standalone pages. Every event page has an action back to the organization (`/events` when the event directory is enabled, else `/`).
+
+### 11.1 Blocking states (Phase 1 step 4)
+
+States in `core/blocking`: none, app disabled (optional message), update required (optional store URL) and maintenance (optional message). `BlockingCubit` holds the state and starts with none; nothing sets another state in step 4.
+
+- **Precedence:** while a state other than none is active, every location (including deep links, typed URLs, event routes and unknown paths) redirects to `/blocked`, which is never redirected again. The router follows the cubit through a listenable gate (`refreshListenable`) and is not rebuilt.
+- **Restoring:** the gate remembers the latest location the user tried to reach while blocked, in memory only (never persisted, never in a URL). When the state returns to none, `/blocked` redirects there once (or to `/`), and that location passes through all other guards again.
+- **Screens** (basic Material until Phase 2; [design_system.md §4](design_system.md#4-navigation-patterns)): server messages are shown as plain text with neutral defaults. The update screen shows the store URL as selectable text only if it is a valid `https` URL. No screen has an action.
+- The persistent "DEMO" indicator stays visible over the blocking screen in the mock variant (§7.6).
+
+Application behavior recorded at the step 4 review. The API contract documents ([api/app_bootstrap.md](api/app_bootstrap.md), [api_contract.md](api_contract.md)) are **unchanged**; aligning their wording with these points needs the contract change procedure ([api_contract.md §11.4](api_contract.md#114-change-procedure)):
+
+- **Store link:** opening the store URL and any fallback to a platform store search are deferred. They need a URL-launch capability (a new dependency and native configuration) that is not part of Phase 1. The app never constructs a store URL; the update screen stays informational.
+- **Maintenance retry:** retrying means repeating the bootstrap request, so it needs the bootstrap repository (step 6) on the step 5 data layer. Until then the maintenance screen is informational.
+- **HTTP 503:** a `503` response alone never activates the global blocking state; it is an ordinary, retryable failure. A response with the designated `maintenance` error code may activate the maintenance state. Step 5 defines where and how API errors are mapped (§8).
+- **`client_app_unknown`:** not one of the blocking states above and not handled by the configuration error app. Its runtime handling (with a bootstrap `clientId` or `mode` mismatch) is a separate decision for steps 5 and 6.
+- **Configuration error app:** used only for local startup failures: an unreadable or invalid bundled `runtime_config.json`, or a variant mismatch (§9). It runs before the service locator and the router exist.
 
 ## 12. How both modes reuse the same features
 
@@ -412,6 +455,13 @@ flowchart TB
 ```
 
 Event features receive an `EventScope` (event ID plus loaded summary) from the event route. Event mode provides it from the fixed event; organization mode from the route parameter. Screens, Cubits, repositories and data sources are identical; only shells, home screens and navigation differ, selected by configuration and mode.
+
+**Implemented in Phase 1 step 4:**
+
+- `AppScope` (`core/scope`, a foundation service) represents the configured application mode: an event app with its organization and fixed event, or an organization app with its organization.
+- `EventScope` currently holds only the event ID. Event pages receive it from the route through the widget tree; it is never registered as a service and never persisted. The loaded event summary and checking that the event exists come with the events feature (Phase 4); until then a placeholder page says that the event's details are not loaded or verified.
+- Event IDs are opaque ([api_contract.md](api_contract.md)): any non-empty ID in the route is accepted, without parsing it as a UUID, ULID or any other format.
+- In organization mode the event comes only from the URL, as opened by the user. No route, navigation item or redirect selects an event automatically, and the selection is not stored. Until the event directory exists, an event can only be opened by its URL.
 
 ## 13. Authentication in the app
 

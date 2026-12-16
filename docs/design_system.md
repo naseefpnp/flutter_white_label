@@ -39,9 +39,17 @@ Status colors (`success`, `warning`, `info`) are platform defaults adjusted for 
 |---------|---------|
 | Bottom tabs (2–5) | Default for both modes |
 | Drawer | Clients with many destinations |
-| Event shell inside organization mode | Event-level tabs or a segmented header when inside `/events/:id` |
-| Back navigation | Standard stack per tab (stateful shell keeps each tab's stack) |
-| Blocking screens | Update required, app unavailable, configuration error |
+| Event shell inside organization mode | Event-level tabs or a segmented header when inside `/events/:id`. Its tabs do not keep separate navigation stacks: switching tabs or events replaces the page, and leaving the event returns to the organization level |
+| Back navigation | Standard stack per tab (stateful shell keeps each tab's stack) for the top-level shells; not for the organization event shell (above) |
+| Blocking screens | Update required, app unavailable, maintenance, configuration error |
+
+**Blocking screens in Phase 1 step 4** (basic Material, not the components of this design system; [mobile_architecture.md §11.1](mobile_architecture.md#111-blocking-states-phase-1-step-4)):
+
+- **App unavailable** ("This app is not available"): the server message, or a neutral default text.
+- **Update required:** neutral instructions to update the app through the device's app store. A store URL is shown as selectable text only when it is a valid `https` URL; otherwise no link is shown.
+- **Maintenance:** the server message, or a neutral default text.
+- None of them has an action yet: no update button (opening a store link is deferred) and no maintenance retry (it needs the bootstrap repository, step 6). Server text is shown as plain text.
+- The configuration error screen is separate: it is shown at startup, before the app's navigation exists, when the bundled configuration is invalid or does not match the build variant.
 
 ## 5. Dashboard structure
 
