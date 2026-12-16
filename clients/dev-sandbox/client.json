@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "1.0",
+  "client": {
+    "id": "dev-sandbox",
+    "displayName": "Dev Sandbox",
+    "mode": "organization",
+    "organizationId": "01JF3Q8Z7Y6X5W4V3T2S1RDEV0"
+  },
+  "build": {
+    "android": { "applicationId": "com.whitelabel.devsandbox" },
+    "ios": { "bundleId": "com.whitelabel.devsandbox" },
+    "version": { "name": "0.1.0", "buildNumber": 1 },
+    "launcherIcon": { "source": "assets/launcher/icon_1024.png" }
+  },
+  "runtime": {
+    "environments": {
+      "demo": { "dataSource": "mock" }
+    },
+    "branding": {
+      "colors": {
+        "light": { "primary": "#0B3D91", "onPrimary": "#FFFFFF" }
+      },
+      "logo": { "primary": "assets/branding/logo.png" }
+    },
+    "localization": { "defaultLocale": "en", "supportedLocales": ["en"] },
+    "auth": {
+      "realms": ["global", "organization"]
+    },
+    "features": {
+      "eventDirectory": { "enabled": true },
+      "myEvents": { "enabled": true },
+      "sessions": { "enabled": true },
+      "speakers": { "enabled": true },
+      "registration": { "enabled": true },
+      "membership": { "enabled": true },
+      "notifications": { "enabled": true }
+    },
+    "navigation": {
+      "style": "drawer",
+      "items": [
+        { "destination": "home", "label": { "en": "Home" }, "icon": "home" },
+        { "destination": "eventDirectory", "label": { "en": "Events" }, "icon": "event" },
+        { "destination": "myEvents", "label": { "en": "My events" }, "icon": "event_available" },
+        { "destination": "sessions", "label": { "en": "Agenda" }, "icon": "calendar" },
+        { "destination": "membership", "label": { "en": "Membership" }, "icon": "card_membership" },
+        { "destination": "notifications", "label": { "en": "Notifications" }, "icon": "notifications" },
+        { "destination": "profile", "label": { "en": "Profile" }, "icon": "person" }
+      ],
+      "eventShell": {
+        "style": "bottomTabs",
+        "items": [
+          { "destination": "home", "label": { "en": "Overview" }, "icon": "home" },
+          { "destination": "sessions", "label": { "en": "Agenda" }, "icon": "calendar" },
+          { "destination": "speakers", "label": { "en": "Speakers" }, "icon": "people" },
+          { "destination": "registration", "label": { "en": "Register" }, "icon": "how_to_reg" }
+        ]
+      }
+    },
+    "workflows": {
+      "dashboard": { "id": "dashboard.organization_standard", "params": {} },
+      "registration": { "id": "registration.standard", "params": {} },
+      "eventDetails": { "id": "eventDetails.standard", "params": {} },
+      "custom": []
+    },
+    "links": {
+      "privacyPolicyUrl": "https://example-platform.com/legal/privacy",
+      "termsUrl": "https://example-platform.com/legal/terms",
+      "supportEmail": "support@example-platform.com"
+    }
+  }
+}

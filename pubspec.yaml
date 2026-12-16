@@ -45,6 +45,9 @@ dependencies:
   get_it: ^9.3.0
   freezed_annotation: ^3.1.0
   json_annotation: ^4.12.0
+  # Workspace member (ADR-010, ADR-033): resolved to packages/client_config
+  # by name, never through a path dependency.
+  client_config: ^0.1.0
 
 dev_dependencies:
   flutter_test:
@@ -73,6 +76,13 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Bundled runtime configuration (ADR-028). Until the build CLI exists
+  # (Phase 1 step 7), assets/generated/runtime_config.json is the committed
+  # development file produced from clients/dev-sandbox/client.json by
+  # tool/generate_dev_runtime_config.dart.
+  assets:
+    - assets/generated/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -1,0 +1,200 @@
+{
+  "schemaVersion": "1.0",
+  "environment": "demo",
+  "client": {
+    "id": "dev-sandbox",
+    "displayName": "Dev Sandbox",
+    "mode": "organization",
+    "organizationId": "01JF3Q8Z7Y6X5W4V3T2S1RDEV0"
+  },
+  "runtime": {
+    "api": {
+      "dataSource": "mock",
+      "dataSourceOverrides": {}
+    },
+    "branding": {
+      "colors": {
+        "light": {
+          "primary": "#0B3D91",
+          "onPrimary": "#FFFFFF"
+        }
+      },
+      "logo": {
+        "primary": "assets/branding/logo.png",
+        "onPrimary": "assets/branding/logo.png"
+      },
+      "typography": {
+        "fonts": [],
+        "scale": "default"
+      },
+      "shape": {
+        "cornerRadius": "medium"
+      }
+    },
+    "localization": {
+      "defaultLocale": "en",
+      "supportedLocales": [
+        "en"
+      ]
+    },
+    "auth": {
+      "realms": [
+        "global",
+        "organization"
+      ],
+      "allowAnonymousBrowsing": false
+    },
+    "features": {
+      "sessions": {
+        "enabled": true,
+        "options": {
+          "showTracks": true,
+          "personalSchedule": true
+        }
+      },
+      "speakers": {
+        "enabled": true
+      },
+      "registration": {
+        "enabled": true
+      },
+      "community": {
+        "enabled": false
+      },
+      "membership": {
+        "enabled": true
+      },
+      "cme": {
+        "enabled": false,
+        "options": {
+          "showTranscript": false
+        }
+      },
+      "certificates": {
+        "enabled": false
+      },
+      "notifications": {
+        "enabled": true,
+        "options": {
+          "inbox": true
+        }
+      },
+      "eventDirectory": {
+        "enabled": true,
+        "options": {
+          "showPastEvents": true
+        }
+      },
+      "myEvents": {
+        "enabled": true
+      }
+    },
+    "navigation": {
+      "style": "drawer",
+      "items": [
+        {
+          "destination": "home",
+          "label": {
+            "en": "Home"
+          },
+          "icon": "home"
+        },
+        {
+          "destination": "eventDirectory",
+          "label": {
+            "en": "Events"
+          },
+          "icon": "event"
+        },
+        {
+          "destination": "myEvents",
+          "label": {
+            "en": "My events"
+          },
+          "icon": "event_available"
+        },
+        {
+          "destination": "sessions",
+          "label": {
+            "en": "Agenda"
+          },
+          "icon": "calendar"
+        },
+        {
+          "destination": "membership",
+          "label": {
+            "en": "Membership"
+          },
+          "icon": "card_membership"
+        },
+        {
+          "destination": "notifications",
+          "label": {
+            "en": "Notifications"
+          },
+          "icon": "notifications"
+        },
+        {
+          "destination": "profile",
+          "label": {
+            "en": "Profile"
+          },
+          "icon": "person"
+        }
+      ],
+      "eventShell": {
+        "style": "bottomTabs",
+        "items": [
+          {
+            "destination": "home",
+            "label": {
+              "en": "Overview"
+            },
+            "icon": "home"
+          },
+          {
+            "destination": "sessions",
+            "label": {
+              "en": "Agenda"
+            },
+            "icon": "calendar"
+          },
+          {
+            "destination": "speakers",
+            "label": {
+              "en": "Speakers"
+            },
+            "icon": "people"
+          },
+          {
+            "destination": "registration",
+            "label": {
+              "en": "Register"
+            },
+            "icon": "how_to_reg"
+          }
+        ]
+      }
+    },
+    "workflows": {
+      "dashboard": {
+        "id": "dashboard.organization_standard",
+        "params": {}
+      },
+      "registration": {
+        "id": "registration.standard",
+        "params": {}
+      },
+      "eventDetails": {
+        "id": "eventDetails.standard",
+        "params": {}
+      },
+      "custom": []
+    },
+    "links": {
+      "privacyPolicyUrl": "https://example-platform.com/legal/privacy",
+      "termsUrl": "https://example-platform.com/legal/terms",
+      "supportEmail": "support@example-platform.com"
+    }
+  }
+}
