@@ -100,8 +100,8 @@ flowchart TD
 |------|--------|
 | Validation | Uses `packages/client_config`. Reports all errors at once with JSON paths |
 | Asset validation | Rules in configuration specification §4. Image checks by decoding headers, not extensions |
-| Runtime config | Writes resolved runtime section, `client` section and the selected environment as `runtime.api` (`dataSource`, `baseUrl`, `dataSourceOverrides`) to `assets/generated/runtime_config.json`. Never writes the `build` section or other environments |
-| Variant and entrypoint | Selects `--target lib/main_mock.dart` (any mock module) or `--target lib/main.dart` (all api). `production` always uses `lib/main.dart`; any other combination is refused. Recorded in metadata as `variant` |
+| Runtime config | Writes the output of `resolveRuntimeConfig` (`packages/client_config`): `schemaVersion`, the selected `environment`, the `client` section and the resolved runtime section with the selected environment as `runtime.api` (`dataSource`, `baseUrl` only when a module uses the API, `dataSourceOverrides` as declared in `ApiModule` order) to `assets/generated/runtime_config.json`, encoded deterministically with `encodeRuntimeConfig`. Never writes the `build` section or other environments |
+| Variant and entrypoint | From `resolveBuildTarget`: the effective module modes select the variant (any module resolving to `mock` → `--target lib/main_mock.dart`; every module `api` → `--target lib/main.dart`), the variant selects the entrypoint and the app identity (mock variant → demo identity). `production` always uses `lib/main.dart`; any other combination is refused. Recorded in metadata as `variant` |
 | Import-graph check | Before compiling a production-variant build, verifies that the transitive imports of `lib/main.dart` include no `lib/mock/**` or `*_mock_datasource.dart` (exit 1 if they do) |
 | App display name | Written to Android label placeholder and iOS `WL_DISPLAY_NAME`. Characters escaped for XML and xcconfig |
 | Android package ID | Written to `client.properties`; Android validates again at Gradle time |
@@ -116,17 +116,21 @@ flowchart TD
 
 ### 5.2 Demo and production variants
 
-| Aspect | Demo build | Production build |
+"Demo build" means a **mock-variant** build (`BuildVariant.mock` in `client_config`, recorded as `metadata.variant = "demo"` per ADR-039); "production build" means a **production-variant** build (`BuildVariant.production`, `metadata.variant = "production"`). The `demo` environment is only one source of demo builds. Terms and the environment → variant → identity table: [configuration_specification.md §5.2](configuration_specification.md#52-build-values-variant-entrypoint-and-app-identity).
+
+| Aspect | Demo build (mock variant) | Production build (production variant) |
 |--------|-----------|------------------|
-| Environment | `demo` (also `development`/`staging` with mock modules → "internal mock build") | `production` (also all-api `staging`) |
+| Environment | `demo` (also `development`/`staging` with any module resolving to `mock` → "internal mock build") | `production` (also `staging`/`development` when every module resolves to `api`) |
 | Entrypoint | `lib/main_mock.dart` | `lib/main.dart` (mock code not in the program) |
-| App identity | `build.demo` IDs (default `<id>.demo`) and demo display name, so it can never replace or update the production app | Configured `build.android.applicationId` / `build.ios.bundleId` |
+| App identity | `build.demo` IDs (default `<id>.demo`) and demo display name for **every** mock-variant build (identity follows the variant), so it can never replace or update the production app | Configured `build.android.applicationId` / `build.ios.bundleId` |
 | Launcher icon | "DEMO" band when `build.demo.iconBadge` (default true) | Client icon |
-| In-app | Persistent "Demo" badge; About shows variant and environment; mock control panel available | No badge, no control panel route, startup assertion requires `api` with no overrides |
+| In-app | Persistent "Demo" badge; About shows variant and environment; mock control panel available | No badge, no control panel route, startup assertion requires every module to resolve to `api` (and the `production` environment rule: `dataSource: api`, no overrides) |
 | Artifacts | `…/<env>-demo-<timestamp>/`, file names end in `-demo`, `metadata.variant = "demo"` | `…/<env>-<timestamp>/`, `metadata.variant = "production"` |
 | Post-build verification | Bundle/app ID equals the demo ID | Bundle/app ID equals the production ID; mock sentinel scan finds no marker |
 | Signing | Debug signing for local installs, or a separate demo signing profile for distribution (Q-48) | Client's production signing profile |
 | Store use | Never a production release candidate. Store testing tracks would need separate app records for the `.demo` IDs (Q-48) | Release candidate |
+
+**Production identity outside `production` (D4).** A `staging` or `development` build in which every module resolves to `api` is a production build: it uses the configured production application ID, bundle ID and display name, has no demo badge, and installing it replaces an installed production app (and vice versa), subject to signing. The table's "Release candidate" describes the variant; whether the CLI accepts a non-`production` environment's production-variant artifact as a store release candidate is to be settled with the release flow (Phase 1 step 7).
 
 **Sentinel scan (production variant).** `MockBackend` uses a unique marker string at runtime. After building, the CLI searches the compiled Dart app library (`lib/<abi>/libapp.so` inside the AAB, `App.framework/App` inside the IPA) for the marker. Finding it fails the build (exit 3) and deletes the artifact. This is a backstop to the import-graph check, which is the primary guarantee: finding the marker proves mock code is present, but not finding it is not proof of absence on its own.
 
@@ -183,7 +187,7 @@ build_output/                                  # gitignored
 | `schemaVersion` | `1.0` |
 | `configHash` | SHA-256 over `client.json` and all referenced assets |
 | `gitCommit`, `gitDirty` | from the local git repository (Q-45 resolved: git is initialized before Phase 1). Required for production-variant builds; the CLI refuses a production build outside a git repository |
-| `variant` | `demo` or `production` |
+| `variant` | `demo` (mock variant, `BuildVariant.mock`) or `production` (production variant) |
 | `toolchain` | Flutter, Dart, Xcode, JDK, Gradle, CocoaPods versions |
 | `features`, `workflows` | resolved lists |
 | `dataSource`, `dataSourceOverrides` | data source policy of the build |

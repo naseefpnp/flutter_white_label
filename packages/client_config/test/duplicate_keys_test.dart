@@ -11,7 +11,9 @@ String _source(String name, String from, String to) {
   return source.replaceFirst(from, to);
 }
 
-List<(String, String)> _issues(ConfigParseResult<ClientConfig> result) => [
+List<(String, String)> _issues(
+  ConfigParseResult<ValidatedClientConfig> result,
+) => [
   for (final issue in result.issues) (issue.path, issue.code),
 ];
 
@@ -25,7 +27,7 @@ void main() {
           '"schemaVersion": "1.0", "schemaVersion": "1.0",',
         ),
       );
-      expect(result, isA<ConfigParseFailure<ClientConfig>>());
+      expect(result, isA<ConfigParseFailure<ValidatedClientConfig>>());
       expect(_issues(result), [('schemaVersion', IssueCode.duplicateKey)]);
       expect(result.issues.single.isError, isTrue);
       expect(result.issues.single.message, contains('"schemaVersion"'));
@@ -120,7 +122,7 @@ void main() {
           '"mode": "event", "mode": "app",',
         ),
       );
-      expect(result, isA<ConfigParseFailure<ClientConfig>>());
+      expect(result, isA<ConfigParseFailure<ValidatedClientConfig>>());
       expect(_issues(result), [('client.mode', IssueCode.duplicateKey)]);
     });
 

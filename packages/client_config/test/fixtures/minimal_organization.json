@@ -36,6 +36,8 @@
     "features": {
       "eventDirectory": { "enabled": true, "options": { "showPastEvents": false } },
       "myEvents": { "enabled": true, "options": {} },
+      "sessions": { "enabled": true },
+      "registration": { "enabled": true },
       "membership": { "enabled": true },
       "cme": { "enabled": true, "options": { "showTranscript": true } },
       "notifications": { "enabled": true, "options": { "inbox": true } }

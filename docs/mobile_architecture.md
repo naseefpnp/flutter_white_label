@@ -218,10 +218,10 @@ The app has **two entrypoints**. Which one is compiled decides whether mock code
 
 | Variant | Entrypoint | Environments | `lib/mock/` and `*_mock_datasource.dart` in the program |
 |---------|-----------|--------------|------------------------------------------------------|
-| **Production variant** | `lib/main.dart` | `production`; `staging` when it uses `api` for every module | **No.** Not imported, directly or transitively |
+| **Production variant** | `lib/main.dart` | `production`; `staging` or `development` when every module resolves to `api` | **No.** Not imported, directly or transitively |
 | **Mock variant** | `lib/main_mock.dart` | `demo`; `development` or `staging` when any module uses `mock` | Yes |
 
-- The CLI chooses the entrypoint from the selected environment. If an environment uses `mock` for any module, it builds the mock variant; otherwise it builds the production variant. The `production` environment can **only** be built with `lib/main.dart`, and the CLI refuses any other combination.
+- The CLI chooses the entrypoint from the selected environment's **effective module modes** (each module's override, else the environment's `dataSource`). If any module resolves to `mock`, it builds the mock variant; if every module resolves to `api`, it builds the production variant, whatever the literal declaration (for example `development` with `dataSource: mock` and all 14 modules overridden to `api`). The `production` environment can **only** be built with `lib/main.dart`, and additionally must declare `dataSource: api` with no overrides; the CLI refuses any other combination. The calculation is `resolveBuildTarget` in `packages/client_config` (Phase 1 step 3B), which keeps environment, variant, entrypoint and app identity as separate values derived by explicit rules.
 - `lib/main.dart` already exists as the default scaffold. It is rewritten in Phase 1, and `lib/main_mock.dart` is added then too. Neither is touched in Phase 0.
 
 ### 7.2 How production builds exclude mock code
@@ -237,7 +237,7 @@ Guarantee chain for production builds:
 | 1 | Feature modules register **only remote** data sources. Mock registrations live in `lib/mock/registrations/` and replace remote registrations in the mock entrypoint only | Structure |
 | 2 | Import rule: only the mock side (`lib/mock/**`, `lib/main_mock.dart` and `*_mock_datasource.dart` files) may import mock-side files; `test/**` is unrestricted. Enforced by the import-boundary check (ADR-046) from Phase 1 step 2 | Static check |
 | 3 | Import-graph verification: the import-boundary checker (ADR-046; in the test suite from Phase 1 step 2, reused by `wl validate` from step 7) computes the transitive closure of `lib/main.dart` over imports, exports, all conditional-import URIs and part files, and fails if any forbidden path is reachable or any URI cannot be resolved | Static check (authoritative) |
-| 4 | Production entrypoint startup assertion: if the bundled runtime config is not `dataSource: api` with no overrides, the app stops with a configuration error and makes no data calls | Runtime check |
+| 4 | Production entrypoint startup assertion: if any module of the bundled runtime config resolves to `mock`, or the bundled file fails validation (which includes the `production` environment rule: `dataSource: api` and no overrides), the app stops with a configuration error and makes no data calls | Runtime check |
 | 5 | Post-build sentinel scan: `MockBackend` uses a unique marker string at runtime. After a production-variant build, the CLI searches the compiled app library (`libapp.so` per ABI on Android, `App.framework` on iOS) for that marker and fails the build if it is found | Backstop (finding the marker proves inclusion; not finding it is strong evidence but not proof on its own) |
 
 What this keeps out of production builds: mock data sources, the mock store and fixtures, seeded accounts and their OTP rules, mock token issuance, scenarios, and the mock control panel. The control panel's `/_mock` route is registered by the mock registrations, so the production router has no such route.
@@ -253,7 +253,7 @@ Debug builds follow the same rule: `flutter run -t lib/main.dart` contains no mo
 | Setting | Source | Values |
 |---------|--------|--------|
 | Default mode | `runtime.api.dataSource` | `mock` \| `api` |
-| Per-module overrides | `runtime.api.dataSourceOverrides` (mock variant only; never `production`) | e.g. `{ "community": "mock" }` |
+| Per-module overrides | `runtime.api.dataSourceOverrides` (never in `production` or `demo`; elsewhere kept as declared, so an all-`api` override set can appear in a production-variant build) | e.g. `{ "community": "mock" }` |
 
 Registration (illustrative):
 
@@ -309,7 +309,14 @@ When the backend implements and verifies a module's contract ([api_contract.md �
 
 ### 7.6 Demo builds versus production builds
 
-Demo builds are mock-variant builds of the `demo` environment, distinguished in several independent ways ([build_generation_specification.md §5.2](build_generation_specification.md#52-demo-and-production-variants)):
+Terms ([configuration_specification.md §5.2](configuration_specification.md#52-build-values-variant-entrypoint-and-app-identity)): a **demo build** is any **mock-variant** build (`BuildVariant.mock`, metadata `variant: "demo"`), meaning any build in which at least one module resolves to `mock`. That is every build of the **`demo` environment** (which must be all `mock`) and every `development` or `staging` build with at least one mocked module ("internal mock builds", which may mix `mock` and `api` within the §7.4 rules). The all-`mock` requirement belongs to the `demo` environment, not to demo builds in general. A **production build** is any **production-variant** build: every module resolves to `api`.
+
+**App identity follows the build variant**, never the environment name:
+
+- Every mock-variant build uses the **demo identity**, so a build that contains mock code can never replace or update the production app.
+- Every production-variant build uses the **production identity**, including `development` and `staging` builds in which every module resolves to `api`. Such builds share the production application ID and bundle ID, so installing one **replaces an installed production app** (and vice versa), subject to signing. This is the approved behavior (C1); it is tested for `staging` with literal production identifiers.
+
+Mock-variant builds are distinguished in several independent ways ([build_generation_specification.md §5.2](build_generation_specification.md#52-demo-and-production-variants)):
 
 - **Separate app identity:** application ID and bundle ID with a `.demo` suffix by default, and a demo display name. A demo build can never replace or update the production app and can be installed beside it.
 - **In-app markers:** a persistent "Demo" badge that cannot be dismissed, and the variant and environment shown in About.

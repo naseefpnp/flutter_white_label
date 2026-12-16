@@ -30,10 +30,11 @@ void main() {
         );
         expect(
           result,
-          isA<ConfigParseSuccess<ClientConfig>>(),
+          isA<ConfigParseSuccess<ValidatedClientConfig>>(),
           reason: '${result.issues}',
         );
-        final config = (result as ConfigParseSuccess<ClientConfig>).value;
+        final config =
+            (result as ConfigParseSuccess<ValidatedClientConfig>).value.config;
         final buildNumber = config.build.version.buildNumber;
         expect(buildNumber, 12);
         expect(buildNumber, isA<int>());
@@ -46,7 +47,8 @@ void main() {
       final result = parseClientConfig(
         _source('spec_example.json', '"weight": 400', '"weight": 400.0'),
       );
-      final config = (result as ConfigParseSuccess<ClientConfig>).value;
+      final config =
+          (result as ConfigParseSuccess<ValidatedClientConfig>).value.config;
       final weight = config.runtime.branding.typography!.fonts!.first.weight;
       expect(weight, 400);
       expect(weight, isA<int>());

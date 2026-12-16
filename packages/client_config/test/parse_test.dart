@@ -8,7 +8,7 @@ import 'support/fixtures.dart';
 ClientConfig _parse(String name) {
   final result = parseClientConfig(fixtureSource(name));
   return switch (result) {
-    ConfigParseSuccess(:final value) => value,
+    ConfigParseSuccess(:final value) => value.config,
     ConfigParseFailure(:final issues) => fail('$name: $issues'),
   };
 }
@@ -16,7 +16,7 @@ ClientConfig _parse(String name) {
 void main() {
   test('invalid JSON is reported at the root', () {
     final result = parseClientConfig('{"schemaVersion": ');
-    expect(result, isA<ConfigParseFailure<ClientConfig>>());
+    expect(result, isA<ConfigParseFailure<ValidatedClientConfig>>());
     expect(result.issues.single.code, IssueCode.invalidJson);
     expect(result.issues.single.path, '');
   });
@@ -26,7 +26,7 @@ void main() {
     mutate(json, 'client.mode', 'app');
     mutate(json, 'runtime.links.termsUrl', remove);
     final result = parseClientConfigJson(json);
-    expect(result, isA<ConfigParseFailure<ClientConfig>>());
+    expect(result, isA<ConfigParseFailure<ValidatedClientConfig>>());
     expect(result.errors, hasLength(2));
   });
 
@@ -34,7 +34,7 @@ void main() {
     final json = fixture('minimal_event.json');
     mutate(json, 'build.android.applicationId', 'com.acme.My_App');
     final result = parseClientConfigJson(json);
-    expect(result, isA<ConfigParseSuccess<ClientConfig>>());
+    expect(result, isA<ConfigParseSuccess<ValidatedClientConfig>>());
     expect(result.warnings.single.code, IssueCode.notRecommended);
     expect(result.errors, isEmpty);
   });
@@ -104,11 +104,20 @@ void main() {
         final reparsed = parseClientConfig(encoded);
         expect(
           reparsed,
-          isA<ConfigParseSuccess<ClientConfig>>(),
+          isA<ConfigParseSuccess<ValidatedClientConfig>>(),
           reason: '${reparsed.issues}',
         );
-        expect((reparsed as ConfigParseSuccess<ClientConfig>).value, config);
-        expect(reparsed.issues, isEmpty);
+        expect(
+          (reparsed as ConfigParseSuccess<ValidatedClientConfig>).value.config,
+          config,
+        );
+        // Same warnings as the original (for example the spec example's
+        // participation-group split); never any errors.
+        expect(
+          reparsed.issues,
+          parseClientConfig(fixtureSource(name)).issues,
+        );
+        expect(reparsed.errors, isEmpty);
       });
     }
   });
@@ -118,10 +127,13 @@ void main() {
       final a = parseClientConfig(fixtureSource(name));
       final b = parseClientConfig(fixtureSource(name));
       expect(
-        (a as ConfigParseSuccess<ClientConfig>).value,
-        (b as ConfigParseSuccess<ClientConfig>).value,
+        (a as ConfigParseSuccess<ValidatedClientConfig>).value,
+        (b as ConfigParseSuccess<ValidatedClientConfig>).value,
       );
-      expect(jsonEncode(a.value.toJson()), jsonEncode(b.value.toJson()));
+      expect(
+        jsonEncode(a.value.config.toJson()),
+        jsonEncode(b.value.config.toJson()),
+      );
     }
   });
 }

@@ -32,6 +32,29 @@ abstract final class IssueCode {
   static const insecureUrl = 'insecure-url';
   static const possibleCredential = 'possible-credential';
   static const notRecommended = 'not-recommended';
+
+  // Cross-field and semantic rules (Dart-only; Step 3B).
+  static const notAllowed = 'not-allowed';
+  static const unused = 'unused';
+  static const dataSourcePolicy = 'data-source-policy';
+  static const mixedModeIdentity = 'mixed-mode-identity';
+  static const mixedModeIdentityMock = 'mixed-mode-identity-mock';
+  static const mixedModeFiles = 'mixed-mode-files';
+  static const mixedModeGroupSplit = 'mixed-mode-group-split';
+  static const localeNotSupported = 'locale-not-supported';
+  static const missingDefaultLocale = 'missing-default-locale';
+  static const featureDisabled = 'feature-disabled';
+  static const duplicateDestination = 'duplicate-destination';
+  static const itemCount = 'item-count';
+  static const labelTooLong = 'label-too-long';
+  static const workflowMode = 'workflow-mode';
+  static const missingRegularWeight = 'missing-regular-weight';
+  static const contrast = 'contrast';
+  static const contrastUnchecked = 'contrast-unchecked';
+  static const demoIdentity = 'demo-identity';
+
+  // Resolution.
+  static const environmentNotDeclared = 'environment-not-declared';
 }
 
 /// One problem found in a configuration document.

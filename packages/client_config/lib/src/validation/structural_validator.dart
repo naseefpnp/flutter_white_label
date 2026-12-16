@@ -12,7 +12,12 @@ const Set<String> supportedSchemaVersions = {SchemaV1.version};
 /// then content issues). An unsupported `schemaVersion` stops validation
 /// with that single issue, because the rest of the document cannot be
 /// interpreted against an unknown schema.
-List<ConfigIssue> validateClientConfigStructure(Object? json) {
+List<ConfigIssue> validateClientConfigStructure(Object? json) =>
+    validateDocumentStructure(SchemaV1.document, json);
+
+/// [validateClientConfigStructure] for any schema 1.0 document description,
+/// such as the resolved runtime configuration.
+List<ConfigIssue> validateDocumentStructure(ObjectNode document, Object? json) {
   if (json is Map<String, Object?>) {
     final version = json['schemaVersion'];
     if (version is String && !supportedSchemaVersions.contains(version)) {
@@ -29,7 +34,7 @@ List<ConfigIssue> validateClientConfigStructure(Object? json) {
   }
 
   final structural = <ConfigIssue>[];
-  validateNode(SchemaV1.document, json, '', structural);
+  validateNode(document, json, '', structural);
   final content = <ConfigIssue>[];
   checkContent(json, content);
   return _merge(structural, content);

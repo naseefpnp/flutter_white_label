@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "1.0",
+  "environment": "production",
+  "client": {
+    "id": "acme-summit-2027",
+    "displayName": "Acme Summit 2027",
+    "mode": "event",
+    "organizationId": "01JF3Q8Z7Y6X5W4V3T2S1R0QPN",
+    "eventId": "01JF3QA1B2C3D4E5F6G7H8J9KM"
+  },
+  "runtime": {
+    "api": {
+      "dataSource": "api",
+      "baseUrl": "https://api.example-platform.com",
+      "dataSourceOverrides": {}
+    },
+    "branding": {
+      "colors": {
+        "light": {
+          "primary": "#0B3D91",
+          "onPrimary": "#FFFFFF",
+          "secondary": "#F2A900",
+          "onSecondary": "#1A1A1A",
+          "surface": "#FFFFFF",
+          "onSurface": "#1A1A1A",
+          "background": "#F6F7F9",
+          "error": "#B3261E",
+          "onError": "#FFFFFF"
+        }
+      },
+      "logo": {
+        "primary": "assets/branding/logo.png",
+        "onPrimary": "assets/branding/logo_on_primary.png"
+      },
+      "typography": {
+        "fontFamily": "AcmeSans",
+        "fonts": [
+          {
+            "asset": "assets/fonts/AcmeSans-Regular.ttf",
+            "weight": 400,
+            "style": "normal"
+          },
+          {
+            "asset": "assets/fonts/AcmeSans-SemiBold.ttf",
+            "weight": 600,
+            "style": "normal"
+          }
+        ],
+        "scale": "default"
+      },
+      "shape": {
+        "cornerRadius": "medium"
+      }
+    },
+    "localization": {
+      "defaultLocale": "en",
+      "supportedLocales": [
+        "en"
+      ]
+    },
+    "auth": {
+      "realms": [
+        "global"
+      ],
+      "allowAnonymousBrowsing": true
+    },
+    "features": {
+      "sessions": {
+        "enabled": true,
+        "options": {
+          "showTracks": true,
+          "personalSchedule": true
+        }
+      },
+      "speakers": {
+        "enabled": true
+      },
+      "registration": {
+        "enabled": true
+      },
+      "community": {
+        "enabled": false
+      },
+      "membership": {
+        "enabled": false
+      },
+      "cme": {
+        "enabled": false,
+        "options": {
+          "showTranscript": false
+        }
+      },
+      "certificates": {
+        "enabled": true
+      },
+      "notifications": {
+        "enabled": true,
+        "options": {
+          "inbox": true
+        }
+      },
+      "eventDirectory": {
+        "enabled": false,
+        "options": {
+          "showPastEvents": true
+        }
+      },
+      "myEvents": {
+        "enabled": false
+      }
+    },
+    "navigation": {
+      "style": "bottomTabs",
+      "items": [
+        {
+          "destination": "home",
+          "label": {
+            "en": "Home"
+          },
+          "icon": "home"
+        },
+        {
+          "destination": "sessions",
+          "label": {
+            "en": "Agenda"
+          },
+          "icon": "calendar"
+        },
+        {
+          "destination": "speakers",
+          "label": {
+            "en": "Speakers"
+          },
+          "icon": "people"
+        },
+        {
+          "destination": "profile",
+          "label": {
+            "en": "Me"
+          },
+          "icon": "person"
+        }
+      ]
+    },
+    "workflows": {
+      "dashboard": {
+        "id": "dashboard.event_standard",
+        "params": {
+          "sections": [
+            "hero",
+            "announcements",
+            "nextSessions",
+            "quickLinks"
+          ],
+          "showCountdown": true
+        }
+      },
+      "registration": {
+        "id": "registration.standard",
+        "params": {}
+      },
+      "eventDetails": {
+        "id": "eventDetails.standard",
+        "params": {}
+      },
+      "custom": []
+    },
+    "links": {
+      "privacyPolicyUrl": "https://example-platform.com/legal/privacy",
+      "termsUrl": "https://example-platform.com/legal/terms",
+      "supportEmail": "support@example-platform.com"
+    }
+  }
+}

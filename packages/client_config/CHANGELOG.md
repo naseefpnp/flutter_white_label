@@ -24,5 +24,37 @@ Phase 1 Step 3A.
 - JSON Schema (Draft 2020-12) generated from the same structural
   description and committed as `schemas/client-config/1.0.json`.
 
-Not yet included (Step 3B): cross-field and mixed mock/API rules, defaults,
-environment resolution, the runtime config, entrypoint selection.
+Phase 1 Step 3B:
+
+- Three layers: `ClientConfig` (as provided), `ValidatedClientConfig` (only
+  obtainable through validation) and `RuntimeConfig` (resolved).
+  `parseClientConfig` / `parseClientConfigJson` now return
+  `ConfigParseResult<ValidatedClientConfig>`; `ValidatedClientConfig.validate`
+  validates typed configurations with the same rules.
+- Cross-field rules: client mode fields, launcher icon, demo identity,
+  contrast (WCAG), typography, localization, realm labels, feature modes,
+  navigation (item counts, duplicates, disabled features, tab label length,
+  event shell) and workflows (mode, registration slot).
+- Environment and mixed mock/API rules (ADR-042) for every declared
+  environment: production always API without overrides, demo always mock
+  without overrides, identity group, mock identity ⇒ all mock, files,
+  soft-group warnings, base URL required/unused.
+- Central defaults (`Defaults`) and `resolveRuntimeConfig`: deterministic,
+  selected environment only, validated before it is returned.
+- `parseRuntimeConfig`, `validateRuntimeConfig`, `encodeRuntimeConfig`.
+- `resolveBuildTarget`: variant from effective module modes, entrypoint
+  from variant, app identity from variant (demo identity for every
+  mock-variant build), version and splash color.
+- Deeply immutable models: decoded input is copied into unmodifiable
+  collections before the models are built, and typed models passed to
+  `ValidatedClientConfig.validate` / `validateRuntimeConfig` are rebuilt
+  from such a copy, so nothing (including nested workflow `params`) can be
+  changed after validation.
+- Canonical `encodeRuntimeConfig` output driven by the runtime structural
+  description: API module maps in `ApiModule` order, locale maps and
+  workflow `params` (recursively) with sorted keys, arrays in order.
+- Clearer `type` message for maps that are not typed
+  `Map<String, Object?>`.
+- Deferred: `membership` in event mode (Q-06), profile reachability
+  (ADR-029); startup variant agreement, loading runtime JSON as text, base
+  URL joining and BOM handling (configuration spec §5.3).

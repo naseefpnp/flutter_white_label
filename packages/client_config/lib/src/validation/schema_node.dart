@@ -2,11 +2,12 @@ import 'package:client_config/src/validation/issue.dart';
 
 /// A node of the structural schema description.
 ///
-/// The same description drives two things, so they cannot drift apart:
+/// The same description drives three things, so they cannot drift apart:
 /// - [validateNode], which collects every structural issue with its JSON
-///   path (configuration spec §6: list all errors at once), and
+///   path (configuration spec §6: list all errors at once),
 /// - [toJsonSchema], which produces the committed JSON Schema
-///   (`schemas/client-config/1.0.json`).
+///   (`schemas/client-config/1.0.json`), and
+/// - [canonicalizeNode], which fixes the key order of serialized documents.
 ///
 /// Only rules that JSON Schema expresses as assertions belong here. Patterns
 /// are compiled exactly as JSON Schema validators compile them
@@ -139,7 +140,12 @@ String _describe(Object? value) => switch (value) {
   double() => 'a number',
   String() => 'a string',
   List<Object?>() => 'an array',
-  Map<Object?, Object?>() => 'an object',
+  Map<String, Object?>() => 'an object',
+  // Decoded JSON always has String keys; a map typed otherwise (for example
+  // `Map<dynamic, dynamic>` built in code) is not a JSON object here.
+  Map<Object?, Object?>() =>
+    'a map without String keys (${value.runtimeType}); JSON objects must be '
+        'typed Map<String, Object?>',
   _ => 'an unsupported value',
 };
 
@@ -321,6 +327,64 @@ void validateNode(
       }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Canonical key order
+// ---------------------------------------------------------------------------
+
+/// [value] (a decoded JSON document matching [node]) with a fixed key order,
+/// so equal documents always serialize to identical bytes:
+/// - [ObjectNode]: declared properties in declaration order, then any
+///   undeclared keys sorted (they only occur in invalid documents);
+/// - [MapNode] with enumerated keys (API module maps): enumeration order;
+///   other [MapNode]s (locale maps): keys sorted;
+/// - [FreeObjectNode] (workflow parameters): keys sorted at every depth;
+/// - arrays keep their element order; scalars are unchanged.
+///
+/// Keys are sorted by UTF-16 code units (`String.compareTo`). Only key order
+/// changes: the result is equal to [value] as a JSON value.
+Object? canonicalizeNode(SchemaNode node, Object? value) {
+  switch (node) {
+    case NullableNode(:final inner):
+      return value == null ? null : canonicalizeNode(inner, value);
+    case ObjectNode(:final properties) when value is Map<String, Object?>:
+      return {
+        for (final MapEntry(:key, value: child) in properties.entries)
+          if (value.containsKey(key)) key: canonicalizeNode(child, value[key]),
+        for (final key in _sortedKeys(value))
+          if (!properties.containsKey(key)) key: _sortedDeep(value[key]),
+      };
+    case MapNode(:final keys, :final values) when value is Map<String, Object?>:
+      final order = keys.values;
+      final ordered = order == null
+          ? _sortedKeys(value)
+          : [
+              for (final key in order)
+                if (value.containsKey(key)) key,
+              for (final key in _sortedKeys(value))
+                if (!order.contains(key)) key,
+            ];
+      return {
+        for (final key in ordered) key: canonicalizeNode(values, value[key]),
+      };
+    case FreeObjectNode():
+      return _sortedDeep(value);
+    case ArrayNode(:final items) when value is List<Object?>:
+      return [for (final element in value) canonicalizeNode(items, element)];
+    case _:
+      return _sortedDeep(value);
+  }
+}
+
+List<String> _sortedKeys(Map<String, Object?> map) => map.keys.toList()..sort();
+
+Object? _sortedDeep(Object? value) => switch (value) {
+  final Map<String, Object?> map => {
+    for (final key in _sortedKeys(map)) key: _sortedDeep(map[key]),
+  },
+  final List<Object?> list => [for (final e in list) _sortedDeep(e)],
+  _ => value,
+};
 
 // ---------------------------------------------------------------------------
 // JSON Schema generation

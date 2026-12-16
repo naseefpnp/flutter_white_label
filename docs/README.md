@@ -75,8 +75,10 @@ flowchart TD
 | **Session (agenda)** | A scheduled program item; feature key `sessions` |
 | **Data source** | Mock or remote implementation of a module's data contract |
 | **Mock mode / api mode** | Which data sources DI registers, chosen by the configured environment |
-| **Build variant** | `production` (entrypoint `lib/main.dart`, mock code not in the program) or `mock` (entrypoint `lib/main_mock.dart`) |
-| **Demo build** | Mock-variant build of the `demo` environment, with separate `.demo` app IDs, demo display name and a "Demo" badge |
+| **Build variant** | `production` (entrypoint `lib/main.dart`, mock code not in the program; every module resolves to `api`) or `mock` (entrypoint `lib/main_mock.dart`; at least one module resolves to `mock`). Build metadata records the mock variant as `variant: "demo"` |
+| **`demo` environment** | The environment name for previews without a backend: every module `mock`, no overrides. Always builds the mock variant |
+| **Demo build** | Any mock-variant build: the `demo` environment, or `development`/`staging` with at least one module resolving to `mock`. Uses the demo identity (separate `.demo` app IDs, demo display name) and a "Demo" badge |
+| **App identity** | Application ID, bundle ID and display name. Follows the variant: mock variant → demo identity; production variant → production identity, also for all-`api` `development`/`staging` builds, which can therefore replace an installed production app |
 | **Attached mock** | A mocked module running while identity modules use the real API; it uses the real account ID but never the token |
 | **Contract status** | Draft → Proposed → Agreed → Implemented → Verified → Deprecated ([api_contract.md §11](api_contract.md#11-contract-lifecycle-approval-and-change-management)) |
 | **Workflow** | An approved, compiled implementation selected by ID in configuration |

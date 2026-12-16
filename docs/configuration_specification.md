@@ -1,6 +1,6 @@
 # Client Configuration Specification
 
-Status: **Draft for review (revised 2026-12-15 at the Phase 1 step 3 review: decisions D1–D12 applied; ADR-010, ADR-028, ADR-033, ADR-039, ADR-042 accepted)** · Owner topic: JSON contract, feature keys, workflow IDs, navigation destinations, validation
+Status: **Draft for review (revised 2026-12-15 at the Phase 1 step 3 review: decisions D1–D12 applied; ADR-010, ADR-028, ADR-033, ADR-039, ADR-042 accepted; Phase 1 step 3B: cross-field rules, defaults, resolution and build values implemented, decisions C1–C9 applied)** · Owner topic: JSON contract, feature keys, workflow IDs, navigation destinations, validation
 
 Schema version described: **1.0**
 
@@ -30,9 +30,9 @@ Signing credentials and store credentials are handled in [build_generation_speci
 Validation runs in two phases (decision D1):
 
 1. **Structural and content validation** of the decoded JSON. Every issue is collected (never stop at the first) with its JSON path, severity (`error` or `warning`) and a stable code (for example `required`, `unknown-property`, `pattern`, `forbidden-key`). Paths use dot notation and indices, for example `runtime.navigation.items[2].icon`; keys that are not identifiers use brackets, for example `client["my key"]`.
-2. Only when phase 1 found no errors: building the typed models, then **cross-field rules** (Phase 1 step 3B).
+2. Only when phase 1 found no errors: building the typed models, then **cross-field rules** (Phase 1 step 3B), which also collect every issue.
 
-`parseClientConfig` / `parseClientConfigJson` never throw on invalid input: they return a success (model plus warnings) or a failure listing every issue. Invalid JSON is a single `invalid-json` error at the root.
+`parseClientConfig` / `parseClientConfigJson` never throw on invalid input: they return a success (a `ValidatedClientConfig` plus warnings) or a failure listing every issue. Three layers are kept distinct: `ClientConfig` (the file as provided, never modified), `ValidatedClientConfig` (only obtainable through validation; the only input resolution accepts) and `RuntimeConfig` (the resolved configuration of one environment, §5.1). Invalid JSON is a single `invalid-json` error at the root; this includes a leading UTF-8 byte-order mark (§5.3). Objects passed to `parseClientConfigJson` must be typed `Map<String, Object?>`, as `jsonDecode` produces; a map typed otherwise (for example `Map<dynamic, dynamic>` built in code) is a `type` error whose message names its actual type.
 
 **Duplicate keys** are rejected before anything else is interpreted: a key that occurs more than once in the same object, at any nesting level (including objects inside arrays and free-form `params`), is a `duplicate-key` error at that property's path, even when the values are identical. Keys are compared after decoding escapes (`"id"` and `"\u0069d"` are the same key). No value is selected: standard JSON decoders silently keep the last value, which would make the effective configuration ambiguous, so a document with duplicate keys is reported with all its duplicates and not validated further. This needs the source text, so it is part of `parseClientConfig`; an already decoded map passed to `parseClientConfigJson` cannot contain duplicates.
 
@@ -51,7 +51,7 @@ Which validator enforces what (requirement: keep the consistency tests honest):
 | Formats (URLs, email, color, ULID, semantic version, locale, asset path, identifiers) | ✓ as patterns | ✓ as `pattern`; `format` is an annotation only, because Draft 2020-12 validators do not assert formats by default | 3A |
 | Content rules (§1.1): secret-like keys and `http://` inside free-form `params`, credential heuristic, recommended identifier rule | ✓ | — (Dart-only; listed explicitly in the tests) | 3A |
 | Duplicate object keys | ✓ (on source text) | — (JSON Schema validates decoded data, where duplicates are already lost) | 3A |
-| Cross-field and semantic rules (mode-dependent fields, defaults, feature/navigation/workflow consistency, environment and mixed mock/API rules, `localizedString` contains `defaultLocale`, contrast) | ✓ | — (Dart-only) | 3B |
+| Cross-field and semantic rules (mode-dependent fields, defaults, feature/navigation/workflow consistency, environment and mixed mock/API rules, `localizedString` contains `defaultLocale`, contrast) | ✓ | — (Dart-only) | 3B (implemented) |
 
 ## 2. Complete example
 
@@ -193,6 +193,8 @@ Types: `string`, `integer`, `boolean`, `color` (string `#RRGGBB` or `#AARRGGBB`)
 | `demo.displayName` | string | optional | 1–30 characters. Default: `displayName` + ` Demo`; if that default exceeds 30 characters, the value must be set explicitly (validation error) |
 | `demo.iconBadge` | boolean | optional | Default `true`: generated demo launcher icons carry a "DEMO" corner band so demo installs are visually distinct |
 
+The demo identity is used by **every mock-variant build** (the `demo` environment and any `development`/`staging` build in which a module resolves to `mock`); app identity follows the build variant, never the environment name directly (§5.2). `launcherIcon.android.adaptiveForeground` without `adaptiveBackgroundColor` is an error. The demo IDs are compared with the production IDs after defaults are applied (`demo-identity` error).
+
 `build.demo` is part of schema 1.0 (ADR-039). Native capabilities (push entitlements, associated domains for deep links) depend on Q-10 and Q-11 and will be added in a later schema minor version.
 
 ### 3.4 `runtime.environments`
@@ -210,11 +212,13 @@ Rules:
 
 - **Production must always use API data sources:** `production` must use `dataSource: api`, and any `dataSourceOverrides` in `production` (even `api` values) is rejected as an **error** (ADR-042).
 - `demo` must use `dataSource: mock` and must not declare `dataSourceOverrides` (D10; client previews and demonstrations without a backend).
-- Resolution of the selected environment (effective mode per module, variant, entrypoint) is **deterministic**: identical inputs always produce an identical resolved configuration, and resolved maps are written in a fixed order (`ApiModule` order).
+- Resolution of the selected environment (effective mode per module, variant, entrypoint) is **deterministic**: identical inputs always produce an identical resolved configuration. Every object in the resolved file is written in a fixed key order (§5.1): API module maps in `ApiModule` order, every other map with sorted keys, so the order in which keys appear in `client.json` never changes the output.
 - The CLI bundles **only the selected environment** as `runtime.api = { dataSource, baseUrl, dataSourceOverrides }`, so a build never contains other environments' URLs.
 - The environment determines the build variant: any `mock` module → mock variant (`lib/main_mock.dart`); all `api` → production variant (`lib/main.dart`, which cannot contain mock code). See [mobile_architecture.md §7.1–7.2](mobile_architecture.md#71-build-variants-and-entrypoints-accepted-adr-041).
-- Environment rules, mixed-mode rules and resolution are implemented in Phase 1 step 3B; step 3A validates the structure (names, keys and values).
-- Mixed configurations must satisfy the dependency-group rules in [mobile_architecture.md §7.4](mobile_architecture.md#74-mixed-mockapi-configurations-accepted-adr-042): identity group (`bootstrap`, `authentication`, `profile`) uses one mode; if identity is `mock`, all modules are `mock`; `files` is `api` whenever an `api` module accepts file IDs. Violations are errors; split context, program or participation groups are warnings.
+- **Every declared environment is validated**, not only the one being built, so a file is either valid for all its environments or rejected.
+- The build variant follows the **effective mode of every module** (its override, else `dataSource`): `development` with `dataSource: mock` and every module overridden to `api` builds the production variant. The overrides are kept as declared; they are never rewritten. The stricter `production` rule (`dataSource: api`, no overrides at all) applies in addition.
+- Mixed configurations must satisfy the dependency-group rules in [mobile_architecture.md §7.4](mobile_architecture.md#74-mixed-mockapi-configurations-accepted-adr-042): identity group (`bootstrap`, `authentication`, `profile`) uses one mode; if identity is `mock`, all modules are `mock`; `files` is `api` whenever an `api` module accepts file IDs. Violations are errors; split context, program or participation groups are warnings. Issue codes: `data-source-policy` (production not `api`, demo not `mock`), `not-allowed` (overrides in production or demo), `mixed-mode-identity`, `mixed-mode-identity-mock`, `mixed-mode-files`, `mixed-mode-group-split` (warning), `required` (missing `apiBaseUrl`), `unused` (warning). The file-ID consumers are `profile` (`avatarFileId`), `registration` (file answers) and `community` (`imageFileIds`); because `profile` is in the identity group, real identity always requires `files` on the API.
+- What configuration cannot enforce: that attached mocks receive only the account ID (never a token), never write to API-backed modules and simulate no cross-boundary effects. These are behaviors of the mock engine (Phase 1 step 6, mobile_architecture.md §7.4); the rules above make every configuration that would require breaking them invalid.
 
 ### 3.5 `runtime.branding`
 
@@ -229,7 +233,7 @@ Rules:
 | `typography.scale` | enum | optional | `compact`, `default`, `large`; default `default` |
 | `shape.cornerRadius` | enum | optional | `none`, `small`, `medium`, `large`; default `medium` |
 
-Validation: contrast ratio of each `on*`/base pair must be ≥ 4.5:1 (error) and `primary` vs `background` ≥ 3:1 for non-text UI (warning). Contrast checks apply to declared pairs only, because derived roles are computed by the design system (D7).
+Validation: contrast ratio of each `on*`/base pair (`primary`/`onPrimary`, `secondary`/`onSecondary`, `surface`/`onSurface`, `error`/`onError`) must be ≥ 4.5:1 (error) and `primary` vs `background` ≥ 3:1 for non-text UI (warning), in `light` and in `dark`. Contrast checks apply to declared pairs only, because derived roles are computed by the design system (D7). Ratios use the WCAG relative-luminance formula. A pair in which either color is translucent (`#AARRGGBB` with alpha below `FF`) is not checked and produces a `contrast-unchecked` warning (C4). `typography.fontFamily` and a non-empty `fonts` list must be given together, and the fonts must include weight 400 (errors).
 
 ### 3.6 `runtime.localization`
 
@@ -238,7 +242,7 @@ Validation: contrast ratio of each `on*`/base pair must be ≥ 4.5:1 (error) and
 | `defaultLocale` | string (BCP 47) | ✓ | Must be in `supportedLocales` |
 | `supportedLocales` | string[] | ✓ | Non-empty, unique. Each must be a locale the app ships translations for (checked once app localization exists) |
 
-Locale values are checked for **syntax only** (D8), with a simplified BCP 47 pattern: a 2–3 letter language subtag followed by optional `-`-separated subtags of 1–8 letters or digits (`en`, `en-GB`, `zh-Hant-TW`). Underscores (`en_US`) are rejected. Registry validity of subtags is not checked.
+Locale values are compared exactly (case-sensitive; `EN` does not match `en`). Locale values are checked for **syntax only** (D8), with a simplified BCP 47 pattern: a 2–3 letter language subtag followed by optional `-`-separated subtags of 1–8 letters or digits (`en`, `en-GB`, `zh-Hant-TW`). Underscores (`en_US`) are rejected. Registry validity of subtags is not checked.
 
 All `localizedString` values must include `defaultLocale`.
 
@@ -248,7 +252,7 @@ All `localizedString` values must include `defaultLocale`.
 |---------|------|----------|-------|
 | `realms` | enum[] | ✓ | Non-empty subset of `global`, `organization`, without duplicates. Presentation only; the API (bootstrap) is authoritative. In mock mode these realms are offered |
 | `allowAnonymousBrowsing` | boolean | optional | Default `false`. Server visibility rules still apply (Q-23) |
-| `realmLabels` | object `{ global?: localizedString, organization?: localizedString }` | optional | Labels for the realm choice when both realms are accepted (Q-51). Default: generic platform strings |
+| `realmLabels` | object `{ global?: localizedString, organization?: localizedString }` | optional | Labels for the realm choice when both realms are accepted (Q-51); with a single realm they are unused (warning). Default: generic platform strings |
 
 ### 3.8 `runtime.features`
 
@@ -261,22 +265,22 @@ Feature keys (schema 1.0):
 | `registration` | both | disabled | — |
 | `community` | both | disabled | pending Q-09 |
 | `membership` | organization (event: Q-06) | disabled | pending Q-12 |
-| `cme` | both | disabled | `showTranscript: bool` (organization mode only) |
+| `cme` | both | disabled | `showTranscript: bool = false` (organization mode only; setting it in event mode is an error) |
 | `certificates` | both | disabled | — |
 | `notifications` | both | disabled | `inbox: bool = true` |
 | `eventDirectory` | organization | enabled in organization mode | `showPastEvents: bool = true` |
 | `myEvents` | organization | enabled in organization mode | — |
 
-Core features (`authentication`, `profile`, `events` details, `legal`) cannot be listed here; they are always on. (The internal key for the agenda feature is `sessions` — confirmed, ADR-040. The user-visible label is set in `navigation.items[].label` and may remain "Agenda".) Unknown feature keys are an **error**. Each listed feature is `{ "enabled": boolean (required), "options": object (optional) }`. Options not listed in the feature's options schema are an **error**; features without options accept `options` absent or `{}`. Defaults for unlisted features are applied in Phase 1 step 3B.
+Core features (`authentication`, `profile`, `events` details, `legal`) cannot be listed here; they are always on. (The internal key for the agenda feature is `sessions` — confirmed, ADR-040. The user-visible label is set in `navigation.items[].label` and may remain "Agenda".) Unknown feature keys are an **error**. Each listed feature is `{ "enabled": boolean (required), "options": object (optional) }`. Options not listed in the feature's options schema are an **error**; features without options accept `options` absent or `{}`. Unlisted features take the defaults above in the resolved configuration. Enabling `eventDirectory` or `myEvents` in event mode is an error. **Deferred:** `membership` in event mode is not restricted while Q-06 is open (C6).
 
 ### 3.9 `runtime.navigation`
 
 | Property | Type | Required | Rules |
 |---------|------|----------|-------|
 | `style` | enum | ✓ | `bottomTabs` or `drawer` |
-| `items[]` | array | ✓ | 2–5 items for `bottomTabs`; 1–12 for `drawer` |
-| `items[].destination` | enum | ✓ | From the destination list below. Unique |
-| `items[].label` | localizedString | ✓ | ≤ 16 characters for tabs |
+| `items[]` | array | ✓ | 2–5 items for `bottomTabs`; 1–12 for `drawer` (`item-count` error) |
+| `items[].destination` | enum | ✓ | From the destination list below. Unique within each shell (`duplicate-destination` error) |
+| `items[].label` | localizedString | ✓ | ≤ 16 characters per locale for tabs (`label-too-long` error) |
 | `items[].icon` | string | ✓ | Icon key from the approved icon set (named keys mapped to icons in the design system). Until the design system defines the set, keys are checked for **syntax only** (D6): `^[a-z][a-zA-Z0-9_]*$` |
 | `eventShell` | object | organization mode only, optional | Same shape as top-level navigation; used inside `/events/:eventId` |
 
@@ -285,7 +289,8 @@ Destinations (schema 1.0): `home`, `eventDirectory`, `myEvents`, `sessions`, `sp
 Rules:
 
 - A destination whose feature is disabled is an **error**.
-- `profile` must be reachable (as an item or from the home app bar, per dashboard workflow).
+- `profile` must be reachable (as an item or from the home app bar, per dashboard workflow). **Deferred** until the workflow registry declares what each dashboard provides (ADR-029, C5); not checked yet.
+- Event mode: `eventShell` is an error.
 - Event mode: `eventDirectory` and `myEvents` are errors.
 - At runtime, items whose feature is not entitled by the server are hidden; if fewer than 2 tab items remain, the shell falls back to a single-page layout.
 
@@ -300,7 +305,7 @@ Rules:
 
 Each entry is `{ "id": string, "params": object }`; both properties are required.
 
-**Interim rules until the workflow registry exists (D5, ADR-029):** the allowed IDs per slot are the table above (defined centrally in `client_config`); an ID from another slot or an unknown ID is an error; `params` must be an object and is otherwise free-form (it is still scanned by the content rules of §1.1); `custom` must be empty, because no custom workflows are registered, so any custom ID is an error. Mode-dependent checks (for example `dashboard.event_standard` only in event mode) are Phase 1 step 3B. Typed parameter schemas replace the free-form check when the registry is implemented. Each workflow ID declares its allowed modes and a typed parameter schema in the workflow registry. Validation fails when the ID is unknown, not allowed for the mode, requires a disabled feature, or params do not match. See [extension_architecture.md](extension_architecture.md).
+**Interim rules until the workflow registry exists (D5, ADR-029):** the allowed IDs per slot are the table above (defined centrally in `client_config`); an ID from another slot or an unknown ID is an error; `params` must be an object and is otherwise free-form (it is still scanned by the content rules of §1.1); `custom` must be empty, because no custom workflows are registered, so any custom ID is an error. Mode-dependent checks: `dashboard.event_standard` is allowed only in event mode and `dashboard.organization_standard` only in organization mode (`workflow-mode` error). The `registration` slot is required when the `registration` feature is enabled and is an error (`feature-disabled`) when it is disabled. Typed parameter schemas replace the free-form check when the registry is implemented. Each workflow ID declares its allowed modes and a typed parameter schema in the workflow registry. Validation fails when the ID is unknown, not allowed for the mode, requires a disabled feature, or params do not match. See [extension_architecture.md](extension_architecture.md).
 
 ### 3.11 `runtime.links`
 
@@ -325,9 +330,77 @@ Each entry is `{ "id": string, "params": object }`; both properties are required
 
 ## 5. Default behavior
 
-- Optional properties take defaults documented above. Defaults live in `packages/client_config` only (applied in Phase 1 step 3B).
+- Optional properties take defaults documented above. Defaults live in `packages/client_config` only (`Defaults` and `resolution/defaults.dart`).
 - The bundled `runtime_config.json` is the **resolved** configuration (defaults applied), so the app does not reimplement defaults. The app still validates the resolved file.
 - Features default to disabled, except organization-mode directory features.
+
+| Default | Value |
+|---------|-------|
+| `auth.allowAnonymousBrowsing` | `false` |
+| `branding.logo.onPrimary` | `branding.logo.primary` |
+| `branding.typography` | no `fontFamily` (platform font), `fonts: []`, `scale: "default"` |
+| `branding.shape.cornerRadius` | `medium` |
+| Feature `enabled` | `false`; `eventDirectory` and `myEvents` `true` in organization mode |
+| Feature options | `sessions.showTracks` and `sessions.personalSchedule` `true`; `cme.showTranscript` `false`; `notifications.inbox` `true`; `eventDirectory.showPastEvents` `true` |
+| `workflows.custom` | `[]` |
+| Color roles | **not** defaulted: missing roles stay absent and are derived by the design system (D7) |
+| `build.demo` (build values, §5.2) | IDs: production ID + `.demo`; display name: `client.displayName` + ` Demo`; `iconBadge: true` |
+| `build.splash.backgroundColor` (build values) | `branding.colors.light.primary` |
+
+Explicit values always take precedence over defaults.
+
+### 5.1 Resolved runtime configuration
+
+`resolveRuntimeConfig(ValidatedClientConfig, environment)` produces the `RuntimeConfig` that the CLI writes as `assets/generated/runtime_config.json` (ADR-028; loading in the app is Phase 1 step 4):
+
+```text
+{ "schemaVersion": "1.0", "environment": "<selected>",
+  "client": { id, displayName, mode, organizationId, eventId? },
+  "runtime": {
+    "api": { "dataSource", "baseUrl"?, "dataSourceOverrides": { …as declared, in ApiModule order; {} when none } },
+    "branding": { colors (as declared), logo { primary, onPrimary }, typography { fontFamily?, fonts, scale }, shape { cornerRadius } },
+    "localization", "auth": { realms, allowAnonymousBrowsing, realmLabels? },
+    "features": { all 10 keys, each { enabled, options (fully defaulted, only for features with options) } },
+    "navigation", "workflows": { dashboard, registration?, eventDetails, custom }, "links" } }
+```
+
+- Only the selected environment; never `build`, never another environment's URL. `baseUrl` is present exactly when a module uses the API (D11).
+- Requesting an undeclared environment fails (`environment-not-declared`).
+- Deterministic: equal inputs give an equal model and byte-identical JSON, whatever the key order of the input. `encodeRuntimeConfig` writes a canonical form derived from the runtime structural description: properties in schema order; API module maps (`dataSourceOverrides`) in `ApiModule` order; locale maps (navigation `label`, `realmLabels.*`) with sorted keys; workflow `params` with sorted keys at every depth, including objects inside arrays. Array element order is kept, values are never changed, and keys are compared by UTF-16 code units. Two-space indentation and a trailing newline.
+- Immutable: the validated and resolved models share no mutable state with the caller. Decoded input is copied into deeply unmodifiable collections before the models are built (`parseClientConfigJson`, `parseRuntimeConfigJson`), and typed models passed to `ValidatedClientConfig.validate` or `validateRuntimeConfig` are rebuilt from such a copy. Changing the caller's document afterwards, or attempting to modify any nested map or list (including inside workflow `params`), cannot change what was validated or resolved.
+- The resolved configuration is validated with `validateRuntimeConfig` before it is returned; an invalid result is a failure, never a partially resolved configuration. The input is never modified.
+- `parseRuntimeConfig` validates a resolved file the way the app will: duplicate keys, a Dart structural description in which unknown properties are errors and every defaulted value is required, then the semantic rules above, including the environment and mixed-mode rules on `runtime.api` (`production`: `dataSource: api`, no overrides, `baseUrl` present). In the resolved form an unused `baseUrl` is an error. No separate JSON Schema is published for this internal file (R2).
+
+### 5.2 Build values: variant, entrypoint and app identity
+
+`resolveBuildTarget(ValidatedClientConfig, environment)` calculates build values for the CLI without reading or writing files. Environment, variant, entrypoint and identity are separate values derived by explicit rules, never from each other by name:
+
+1. **Environment → effective modes:** each module's override, else the environment's `dataSource`.
+2. **Effective modes → variant:** every module `api` → `production`; any module `mock` → `mock` (C2).
+3. **Variant → entrypoint:** `production` → `lib/main.dart`; `mock` → `lib/main_mock.dart`.
+4. **Variant → app identity:** `production` → `build.android.applicationId`, `build.ios.bundleId`, `client.displayName`; `mock` → the demo identity with its defaults (C1).
+
+The `production` environment must result in the production variant; any other outcome is a failure. The result also carries `build.version` and the splash background color with its default.
+
+Terms (used consistently in all documents): the **`demo` environment** is one environment name (mock data only, no overrides). The **mock variant** (`BuildVariant.mock`; recorded in build metadata as `variant: "demo"`, ADR-039) is any build in which at least one module resolves to `mock`; such builds are also called **demo builds** and always use the **demo identity**. The **production variant** (`BuildVariant.production`, metadata `variant: "production"`) is any build in which every module resolves to `api`, and always uses the **production identity** (`build.android.applicationId`, `build.ios.bundleId`, `client.displayName`).
+
+| Environment | Effective modes | Variant | Entrypoint | App identity |
+|-------------|-----------------|---------|-----------|--------------|
+| `demo` | all `mock` (required) | mock | `lib/main_mock.dart` | demo |
+| `development` / `staging` | any module `mock` | mock | `lib/main_mock.dart` | demo |
+| `development` / `staging` | every module `api` | production | `lib/main.dart` | **production** |
+| `production` | every module `api`, no overrides (required) | production | `lib/main.dart` | production |
+
+**Consequence of identity following the variant (D4):** a `development` or `staging` build in which every module resolves to `api` uses the production application ID, bundle ID and display name. It is indistinguishable from the production app to the operating system and the stores, so installing it **replaces (updates) an installed production app** on the same device, subject to signing, and the reverse. Testers who need both side by side must use a build in which some module is mocked (demo identity) or a separate device. Whether such builds may be submitted as store release candidates is decided by the CLI release flow (Phase 1 step 7, [build_generation_specification.md §5.2](build_generation_specification.md#52-demo-and-production-variants)), not by configuration.
+
+### 5.3 Deferred to later steps
+
+Recorded by the Step 3B audit; not implemented in `client_config`:
+
+- **Variant agreement at startup (Steps 4/5):** `parseRuntimeConfig` validates a runtime file on its own terms; nothing binds it to the binary. The app must check at startup that the file's effective modes agree with the variant it was compiled as (production entrypoint: every module `api`; see [mobile_architecture.md §7.2](mobile_architecture.md#72-how-production-builds-exclude-mock-code)) and show the configuration error screen otherwise.
+- **Load the original text (Step 4):** the app must load `runtime_config.json` as text through `parseRuntimeConfig`, so repeated keys are rejected. `parseRuntimeConfigJson` receives an already decoded map, which cannot reveal them.
+- **Base URL joining (Step 5):** `apiBaseUrl` may end in `/` (for example `https://api.example.com/`) and is bundled as written. Joining it with `/v1` must not produce `//v1`; normalization belongs to `ApiConfig` in Step 5.
+- **Byte-order mark:** a file that begins with a UTF-8 byte-order mark (U+FEFF) is rejected as `invalid-json` by both `parseClientConfig` and `parseRuntimeConfig` (Dart's JSON decoder does not skip it). Files must be saved as UTF-8 without a BOM; the CLI may strip one or report it more specifically in Step 7.
 
 ## 6. Invalid configuration handling
 
