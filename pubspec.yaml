@@ -48,6 +48,11 @@ dependencies:
   # Workspace member (ADR-010, ADR-033): resolved to packages/client_config
   # by name, never through a path dependency.
   client_config: ^0.1.0
+  # Installed app version for the X-App-Version header (Phase 1 step 5).
+  package_info_plus: ^10.2.2
+  # Keychain / Keystore storage for the session and device ID (ADR-026,
+  # Phase 1 step 5). Imported only under lib/core/storage/.
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:
