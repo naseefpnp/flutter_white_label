@@ -17,6 +17,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/platform_support.dart';
 import '../support/runtime_config_sources.dart';
 
 enum _Variant { production, mock }
@@ -39,11 +40,13 @@ Future<(Widget, List<GetIt>)> _build(
   final app = (await tester.runAsync(
     () => switch (variant) {
       _Variant.production => buildProductionApp(
+        platform: testPlatformServices(),
         bundle: bundle,
         createLocator: create,
         logSink: (_) {},
       ),
       _Variant.mock => buildMockApp(
+        platform: testPlatformServices(),
         bundle: bundle,
         createLocator: create,
         logSink: (_) {},

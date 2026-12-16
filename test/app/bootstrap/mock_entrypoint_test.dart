@@ -11,11 +11,13 @@ import 'package:flutter_white_label/main_mock.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/platform_support.dart';
 import '../../support/runtime_config_sources.dart';
 
 Future<Widget> _mockApp(WidgetTester tester, String text) async =>
     (await tester.runAsync(
       () => buildMockApp(
+        platform: testPlatformServices(),
         bundle: FakeAssetBundle.runtimeConfig(text),
         logSink: (_) {},
       ),
@@ -37,6 +39,7 @@ void main() {
   test('the committed demo configuration reaches the application', () async {
     final created = <GetIt>[];
     final app = await buildMockApp(
+      platform: testPlatformServices(),
       bundle: FakeAssetBundle.runtimeConfig(demoRuntimeConfigText()),
       createLocator: () {
         final locator = GetIt.asNewInstance();
@@ -52,6 +55,7 @@ void main() {
 
   test('a mixed configuration reaches the application', () async {
     final app = await buildMockApp(
+      platform: testPlatformServices(),
       bundle: FakeAssetBundle.runtimeConfig(mixedRuntimeConfigText()),
     );
     expect(app, isA<WhiteLabelApp>());
@@ -61,6 +65,7 @@ void main() {
     final created = <GetIt>[];
     final logged = <String>[];
     final app = await buildMockApp(
+      platform: testPlatformServices(),
       bundle: FakeAssetBundle.runtimeConfig(allApiRuntimeConfigText()),
       createLocator: () {
         final locator = GetIt.asNewInstance();
@@ -81,6 +86,7 @@ void main() {
   test('an invalid configuration is rejected before any locator', () async {
     final created = <GetIt>[];
     final app = await buildMockApp(
+      platform: testPlatformServices(),
       bundle: FakeAssetBundle.runtimeConfig('{'),
       createLocator: () {
         final locator = GetIt.asNewInstance();

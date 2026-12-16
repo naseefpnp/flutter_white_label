@@ -8,6 +8,7 @@
 import 'package:client_config/client_config.dart';
 import 'package:flutter_white_label/app/app_widget.dart';
 import 'package:flutter_white_label/app/bootstrap/bootstrap.dart';
+import 'package:flutter_white_label/app/bootstrap/platform_services.dart';
 import 'package:flutter_white_label/app/di/data_source_policy.dart';
 import 'package:flutter_white_label/app/di/service_locator.dart';
 import 'package:get_it/get_it.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
 Future<Widget> buildMockApp({
   AssetBundle? bundle,
   GetIt Function() createLocator = createServiceLocator,
+  PlatformServices platform = const PlatformServices(),
   StartupLogSink logSink = developerStartupLog,
 }) async {
   const compiled = BuildVariant.mock;
@@ -32,6 +34,8 @@ Future<Widget> buildMockApp({
     compiled: compiled,
     bundle: bundle,
     createLocator: createLocator,
+    platform: platform,
+    logSink: logSink,
   )) {
     case StartupFailed(:final failure):
       logStartupFailure(failure, compiled, sink: logSink);

@@ -14,6 +14,7 @@ import 'package:flutter_white_label/core/scope/app_scope.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/platform_support.dart';
 import '../../support/runtime_config_sources.dart';
 
 /// Counts service locators created by startup.
@@ -55,6 +56,7 @@ void main() {
     test('success: one locator with the foundation services', () async {
       final factory = _LocatorFactory();
       final outcome = await startUp(
+        platform: testPlatformServices(),
         compiled: BuildVariant.production,
         bundle: FakeAssetBundle.runtimeConfig(allApiRuntimeConfigText()),
         createLocator: factory.call,
@@ -73,6 +75,7 @@ void main() {
           () async {
             final factory = _LocatorFactory();
             final outcome = await startUp(
+              platform: testPlatformServices(),
               compiled: compiled,
               bundle: bundle(),
               createLocator: factory.call,
@@ -92,6 +95,7 @@ void main() {
       ]) {
         final factory = _LocatorFactory();
         final outcome = await startUp(
+          platform: testPlatformServices(),
           compiled: compiled,
           bundle: FakeAssetBundle.runtimeConfig(text),
           createLocator: factory.call,
@@ -118,14 +122,15 @@ void main() {
   group('production variant', () {
     test('a valid all-API configuration reaches the application', () async {
       final app = await buildProductionApp(
+        platform: testPlatformServices(),
         bundle: FakeAssetBundle.runtimeConfig(allApiRuntimeConfigText()),
       );
       expect(app, isA<WhiteLabelApp>());
       final whiteLabel = app as WhiteLabelApp;
       expect(whiteLabel.showDemoIndicator, isFalse);
-      // Only foundation services: nothing mock, no networking yet.
+      // Foundation plus the API network services (step 5): nothing mock.
       expect(whiteLabel.locator.isRegistered<RuntimeConfig>(), isTrue);
-      expect(whiteLabel.locator.isRegistered<Dio>(), isFalse);
+      expect(whiteLabel.locator.isRegistered<Dio>(), isTrue);
       expect(whiteLabel.locator.get<DataSourcePolicy>().usesAnyMock, isFalse);
     });
 
@@ -133,6 +138,7 @@ void main() {
       final factory = _LocatorFactory();
       final logged = <String>[];
       final app = await buildProductionApp(
+        platform: testPlatformServices(),
         bundle: FakeAssetBundle.runtimeConfig(demoRuntimeConfigText()),
         createLocator: factory.call,
         logSink: logged.add,
@@ -153,6 +159,7 @@ void main() {
       test('$name: error app, no locator, no application widget', () async {
         final factory = _LocatorFactory();
         final app = await buildProductionApp(
+          platform: testPlatformServices(),
           bundle: bundle(),
           createLocator: factory.call,
           logSink: (_) {},
@@ -166,6 +173,7 @@ void main() {
     testWidgets('the error app renders', (tester) async {
       final app = await tester.runAsync(
         () => buildProductionApp(
+          platform: testPlatformServices(),
           bundle: FakeAssetBundle.runtimeConfig('{'),
           logSink: (_) {},
         ),
@@ -178,6 +186,7 @@ void main() {
     testWidgets('the application has no demo indicator', (tester) async {
       final app = await tester.runAsync(
         () => buildProductionApp(
+          platform: testPlatformServices(),
           bundle: FakeAssetBundle.runtimeConfig(allApiRuntimeConfigText()),
         ),
       );

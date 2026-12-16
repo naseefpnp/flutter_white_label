@@ -12,12 +12,14 @@ import 'package:flutter_white_label/main_mock.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/platform_support.dart';
 import '../support/router_configs.dart';
 import '../support/runtime_config_sources.dart';
 
 Future<Widget> _production(WidgetTester tester, String text) async =>
     (await tester.runAsync(
       () => buildProductionApp(
+        platform: testPlatformServices(),
         bundle: FakeAssetBundle.runtimeConfig(text),
         logSink: (_) {},
       ),
@@ -26,6 +28,7 @@ Future<Widget> _production(WidgetTester tester, String text) async =>
 Future<Widget> _mock(WidgetTester tester, String text) async =>
     (await tester.runAsync(
       () => buildMockApp(
+        platform: testPlatformServices(),
         bundle: FakeAssetBundle.runtimeConfig(text),
         logSink: (_) {},
       ),
